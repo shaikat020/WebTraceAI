@@ -32,6 +32,7 @@ class EvidenceItem(BaseModel):
     quote: str
     verified: bool = False
     verification_note: str = ""
+    context_excerpt: str = ""
 
 
 class SourceSummary(BaseModel):

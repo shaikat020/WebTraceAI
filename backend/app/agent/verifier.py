@@ -53,6 +53,36 @@ def quote_matches_page(quote: str, page_text: str) -> tuple[bool, str]:
     return False, "Quoted text could not be confirmed verbatim in the fetched webpage."
 
 
+def extract_context_excerpt(quote: str, page_text: str, radius: int = 220) -> str:
+    """Return the surrounding webpage paragraph snippet around a verified quotation."""
+    norm_quote = _normalize_for_match(quote)
+    norm_page = _normalize_for_match(page_text)
+    if not norm_quote or not norm_page:
+        return ""
+
+    idx = norm_page.find(norm_quote)
+    match_len = len(norm_quote)
+
+    if idx == -1:
+        idx = norm_page.lower().find(norm_quote.lower())
+
+    if idx == -1:
+        parts = [p.strip() for p in re.split(r"\.\.\.|…", norm_quote) if len(p.strip()) >= 8]
+        if parts:
+            idx = norm_page.lower().find(parts[0].lower())
+            match_len = len(parts[0])
+
+    if idx == -1:
+        return ""
+
+    start = max(0, idx - radius)
+    end = min(len(norm_page), idx + match_len + radius)
+    snippet = norm_page[start:end]
+    prefix = "..." if start > 0 else ""
+    suffix = "..." if end < len(norm_page) else ""
+    return f"{prefix}{snippet}{suffix}"
+
+
 class EvidenceVerifier:
     """Verifies extracted facts and quotations against actual Playwright page content."""
 
@@ -86,6 +116,7 @@ class EvidenceVerifier:
                 continue
 
             matched, note = quote_matches_page(item.quote, page.text)
+            excerpt = extract_context_excerpt(item.quote, page.text) if matched else ""
             verified_items.append(
                 item.model_copy(
                     update={
@@ -93,6 +124,7 @@ class EvidenceVerifier:
                         "source_url": page.final_url,
                         "verified": matched,
                         "verification_note": note,
+                        "context_excerpt": excerpt,
                     }
                 )
             )

@@ -71,7 +71,10 @@ def test_verifier_catches_fabricated_quotes_and_unvisited_urls():
     verifier = EvidenceVerifier()
     checked = verifier.verify_quotes(items, [page])
     assert checked[0].verified is True
+    assert "Starter plan costs $96 per year" in checked[0].context_excerpt
+    assert "50 GB SSD storage" in checked[0].context_excerpt
     assert checked[1].verified is False
+    assert checked[1].context_excerpt == ""
     assert "could not be confirmed" in checked[1].verification_note
     assert checked[2].verified is False
     assert "not successfully fetched" in checked[2].verification_note
