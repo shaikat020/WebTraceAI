@@ -34,6 +34,11 @@ export async function deleteResearchTask(taskId) {
   await apiClient.delete(`/api/research/${taskId}`);
 }
 
+export async function getCurrencyRates(base = "USD") {
+  const { data } = await apiClient.get("/api/currency/rates", { params: { base } });
+  return data;
+}
+
 export function getResearchEventsUrl(taskId) {
   return `${API_BASE_URL}/api/research/${taskId}/events`;
 }

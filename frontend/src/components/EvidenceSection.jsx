@@ -8,6 +8,7 @@ import {
   ScanSearch,
   X,
 } from "lucide-react";
+import PriceAnnotatedText from "./PriceAnnotatedText";
 
 function getHostname(url) {
   try {
@@ -46,7 +47,7 @@ function HighlightedExcerpt({ excerpt, quote }) {
   );
 }
 
-export default function EvidenceSection({ task }) {
+export default function EvidenceSection({ task, targetCurrency, rates }) {
   const [filter, setFilter] = useState("all");
   const [tracedItem, setTracedItem] = useState(null);
 
@@ -128,7 +129,11 @@ export default function EvidenceSection({ task }) {
                   <div>
                     <div className="mb-2.5 flex items-start justify-between gap-2">
                       <p className="text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100">
-                        {item.fact}
+                        <PriceAnnotatedText
+                          text={item.fact}
+                          targetCurrency={targetCurrency}
+                          rates={rates}
+                        />
                       </p>
                       {item.verified ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">

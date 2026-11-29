@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import AnswerPanel from "../components/AnswerPanel";
+import CurrencyConverterBar from "../components/CurrencyConverterBar";
 import EvidenceSection from "../components/EvidenceSection";
 import ProgressTracker from "../components/ProgressTracker";
 import ResearchForm from "../components/ResearchForm";
@@ -11,6 +12,7 @@ export default function ResearchPage({
   submitError,
   onStartResearch,
   onNewResearch,
+  currency,
 }) {
   const isRunning =
     activeTask?.status === "pending" || activeTask?.status === "running";
@@ -69,9 +71,26 @@ export default function ResearchPage({
           />
         )}
 
+        <CurrencyConverterBar
+          targetCurrency={currency.targetCurrency}
+          onChangeTargetCurrency={currency.setTargetCurrency}
+          rates={currency.rates}
+          updatedAt={currency.updatedAt}
+          ratesError={currency.ratesError}
+          availableCodes={currency.availableCodes}
+        />
+
         <ProgressTracker task={activeTask} />
-        <AnswerPanel task={activeTask} />
-        <EvidenceSection task={activeTask} />
+        <AnswerPanel
+          task={activeTask}
+          targetCurrency={currency.targetCurrency}
+          rates={currency.rates}
+        />
+        <EvidenceSection
+          task={activeTask}
+          targetCurrency={currency.targetCurrency}
+          rates={currency.rates}
+        />
       </div>
     </main>
   );

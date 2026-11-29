@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.routes.currency import router as currency_router
 from app.routes.health import router as health_router
 from app.routes.research import router as research_router
 from app.services.orchestrator import ResearchOrchestrator
@@ -35,6 +36,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(research_router)
+    app.include_router(currency_router)
     return app
 
 

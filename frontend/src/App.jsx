@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Menu, Moon, Plus, SearchCheck, Sun } from "lucide-react";
 import Sidebar from "./components/Sidebar";
+import { useCurrency } from "./hooks/useCurrency";
 import { useResearch } from "./hooks/useResearch";
 import { useTheme } from "./hooks/useTheme";
 import ResearchPage from "./pages/ResearchPage";
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
+  const currency = useCurrency();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const {
@@ -108,6 +110,7 @@ export default function App() {
         submitError={submitError}
         onStartResearch={launchResearch}
         onNewResearch={startNewResearch}
+        currency={currency}
       />
     </div>
   );

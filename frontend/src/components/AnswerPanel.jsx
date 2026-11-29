@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { AlertTriangle, Check, Copy, Download, FileText, GitCompareArrows, ShieldCheck } from "lucide-react";
+import PriceAnnotatedText from "./PriceAnnotatedText";
 
-function renderInline(text) {
+function renderInline(text, targetCurrency, rates) {
   const tokenRegex = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|`[^`]+`)/g;
   const parts = text.split(tokenRegex);
 
@@ -23,7 +24,7 @@ function renderInline(text) {
     if (part.startsWith("**") && part.endsWith("**")) {
       return (
         <strong key={idx} className="font-semibold text-slate-900 dark:text-white">
-          {part.slice(2, -2)}
+          <PriceAnnotatedText text={part.slice(2, -2)} targetCurrency={targetCurrency} rates={rates} />
         </strong>
       );
     }
@@ -37,11 +38,11 @@ function renderInline(text) {
         </code>
       );
     }
-    return part;
+    return <PriceAnnotatedText key={idx} text={part} targetCurrency={targetCurrency} rates={rates} />;
   });
 }
 
-function SimpleMarkdown({ content }) {
+function SimpleMarkdown({ content, targetCurrency, rates }) {
   const lines = content.split(/\r?\n/);
   const blocks = [];
   let i = 0;
@@ -82,7 +83,7 @@ function SimpleMarkdown({ content }) {
                     key={cIdx}
                     className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300"
                   >
-                    {renderInline(cell)}
+                    {renderInline(cell, targetCurrency, rates)}
                   </th>
                 ))}
               </tr>
@@ -92,7 +93,7 @@ function SimpleMarkdown({ content }) {
                 <tr key={rIdx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   {row.map((cell, cIdx) => (
                     <td key={cIdx} className="px-4 py-2.5 text-slate-700 dark:text-slate-300">
-                      {renderInline(cell)}
+                      {renderInline(cell, targetCurrency, rates)}
                     </td>
                   ))}
                 </tr>
@@ -115,7 +116,7 @@ function SimpleMarkdown({ content }) {
           : "mt-3 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100";
       blocks.push(
         <h3 key={`h-${i}`} className={cls}>
-          {renderInline(headingMatch[2])}
+          {renderInline(headingMatch[2], targetCurrency, rates)}
         </h3>
       );
       i += 1;
@@ -134,7 +135,7 @@ function SimpleMarkdown({ content }) {
           className="my-2.5 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700 dark:text-slate-300"
         >
           {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item)}</li>
+            <li key={idx}>{renderInline(item, targetCurrency, rates)}</li>
           ))}
         </ul>
       );
@@ -153,7 +154,7 @@ function SimpleMarkdown({ content }) {
           className="my-2.5 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700 dark:text-slate-300"
         >
           {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item)}</li>
+            <li key={idx}>{renderInline(item, targetCurrency, rates)}</li>
           ))}
         </ol>
       );
@@ -162,7 +163,7 @@ function SimpleMarkdown({ content }) {
 
     blocks.push(
       <p key={`p-${i}`} className="my-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-        {renderInline(line)}
+        {renderInline(line, targetCurrency, rates)}
       </p>
     );
     i += 1;
@@ -171,7 +172,7 @@ function SimpleMarkdown({ content }) {
   return <div>{blocks}</div>;
 }
 
-export default function AnswerPanel({ task }) {
+export default function AnswerPanel({ task, targetCurrency, rates }) {
   const [copied, setCopied] = useState(false);
 
   if (!task || !task.answer) return null;
@@ -331,7 +332,7 @@ export default function AnswerPanel({ task }) {
         </div>
       )}
 
-      <SimpleMarkdown content={task.answer} />
+      <SimpleMarkdown content={task.answer} targetCurrency={targetCurrency} rates={rates} />
     </section>
   );
 }
