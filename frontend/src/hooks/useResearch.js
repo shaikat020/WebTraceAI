@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  deleteResearchTask,
+  getHealth,
+  getResearchEventsUrl,
+  getResearchTask,
+  listResearchHistory,
+  startResearch,
+} from "../services/api";
+
+export function useResearch() {
+  const [health, setHealth] = useState(null);
+  const [healthError, setHealthError] = useState("");
+  const [history, setHistory] = useState([]);
+  const [activeTask, setActiveTask] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+
+  const eventSourceRef = useRef(null);
+  const pollTimerRef = useRef(null);
+
+  const stopLiveUpdates = useCallback(() => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  const refreshHealthAndHistory = useCallback(async () => {
+    try {
+      const [healthData, historyData] = await Promise.all([
+        getHealth(),
+        listResearchHistory(25),
+      ]);
+      setHealth(healthData);
+      setHealthError("");
+      setHistory(historyData);
+    } catch (err) {
+      setHealthError("Cannot reach backend API. Make sure FastAPI is running on port 8000.");
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshHealthAndHistory();
+    return () => stopLiveUpdates();
+  }, [refreshHealthAndHistory, stopLiveUpdates]);
+
+  const startPollingFallback = useCallback(
+    (taskId) => {
+      if (pollTimerRef.current) return;
+      pollTimerRef.current = setInterval(async () => {
+        try {
+          const updated = await getResearchTask(taskId);
+          setActiveTask(updated);
+          if (updated.status === "completed" || updated.status === "failed") {
+            stopLiveUpdates();
+            const historyData = await listResearchHistory(25);
+            setHistory(historyData);
+          }
+        } catch {
+          // Keep polling quietly on transient network hiccup
+        }
+      }, 1500);
+    },
+    [stopLiveUpdates]
+  );
+
+  const subscribeToTask = useCallback(
+    (taskId) => {
+      stopLiveUpdates();
+
+      const source = new EventSource(getResearchEventsUrl(taskId));
+      eventSourceRef.current = source;
+
+      source.addEventListener("progress", (event) => {
+        try {
+          const progressItem = JSON.parse(event.data);
+          setActiveTask((prev) => {
+            if (!prev || prev.task_id !== taskId) return prev;
+            const exists = prev.progress.some(
+              (p) => p.timestamp === progressItem.timestamp && p.message === progressItem.message
+            );
+            if (exists) return prev;
+            return {
+              ...prev,
+              status: prev.status === "pending" ? "running" : prev.status,
+              progress: [...prev.progress, progressItem],
+            };
+          });
+        } catch {
+          // Ignore malformed event chunk
+        }
+      });
+
+      source.addEventListener("done", async (event) => {
+        try {
+          const completedTask = JSON.parse(event.data);
+          setActiveTask(completedTask);
+        } finally {
+          stopLiveUpdates();
+          try {
+            const historyData = await listResearchHistory(25);
+            setHistory(historyData);
+          } catch {
+            // Non-fatal history refresh failure
+          }
+        }
+      });
+
+      source.onerror = () => {
+        source.close();
+        eventSourceRef.current = null;
+        startPollingFallback(taskId);
+      };
+    },
+    [startPollingFallback, stopLiveUpdates]
+  );
+
+  const launchResearch = useCallback(
+    async ({ question, urls, maxPages }) => {
+      setIsSubmitting(true);
+      setSubmitError("");
+      try {
+        const task = await startResearch({
+          question,
+          urls,
+          max_pages: maxPages || null,
+        });
+        setActiveTask(task);
+        setHistory((prev) => [task, ...prev.filter((t) => t.task_id !== task.task_id)]);
+        subscribeToTask(task.task_id);
+        return task;
+      } catch (err) {
+        const message =
+          err.response?.data?.detail || err.message || "Failed to start research task.";
+        setSubmitError(message);
+        return null;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [subscribeToTask]
+  );
+
+  const selectTask = useCallback(
+    async (task) => {
+      stopLiveUpdates();
+      setSubmitError("");
+      try {
+        const fresh = await getResearchTask(task.task_id);
+        setActiveTask(fresh);
+        if (fresh.status === "pending" || fresh.status === "running") {
+          subscribeToTask(fresh.task_id);
+        }
+      } catch {
+        setActiveTask(task);
+      }
+    },
+    [stopLiveUpdates, subscribeToTask]
+  );
+
+  const startNewResearch = useCallback(() => {
+    stopLiveUpdates();
+    setSubmitError("");
+    setActiveTask(null);
+  }, [stopLiveUpdates]);
+
+  const removeTask = useCallback(
+    async (taskId) => {
+      try {
+        await deleteResearchTask(taskId);
+        setHistory((prev) => prev.filter((item) => item.task_id !== taskId));
+        setActiveTask((prev) => {
+          if (prev?.task_id === taskId) {
+            stopLiveUpdates();
+            return null;
+          }
+          return prev;
+        });
+      } catch {
+        // Non-fatal delete error
+      }
+    },
+    [stopLiveUpdates]
+  );
+
+  return {
+    health,
+    healthError,
+    history,
+    activeTask,
+    isSubmitting,
+    submitError,
+    launchResearch,
+    selectTask,
+    startNewResearch,
+    removeTask,
+    refreshHealthAndHistory,
+  };
+}
