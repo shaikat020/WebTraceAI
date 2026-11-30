@@ -5,7 +5,7 @@ from app.schemas.research import HealthResponse
 router = APIRouter(prefix="/api", tags=["health"])
 
 
-@router.get("/health", response_model=HealthResponse)
+@router.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
 def health_check(settings: Settings = Depends(get_settings)) -> HealthResponse:
     """Return service health and configuration status without exposing secrets."""
     return HealthResponse(
