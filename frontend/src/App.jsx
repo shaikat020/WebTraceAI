@@ -1,15 +1,30 @@
-import { useState } from "react";
-import { Menu, Moon, Plus, SearchCheck, Sun } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { DashboardNavbar } from "./components/Navbars";
 import Sidebar from "./components/Sidebar";
+import { useAuth } from "./hooks/useAuth";
 import { useCurrency } from "./hooks/useCurrency";
 import { useResearch } from "./hooks/useResearch";
 import { useTheme } from "./hooks/useTheme";
+import HomePage from "./pages/HomePage";
+import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
 import ResearchPage from "./pages/ResearchPage";
+
+const VALID_PAGES = new Set(["home", "login", "register", "dashboard"]);
+
+function getPageFromHash() {
+  const raw = (window.location.hash || "").replace(/^#\/?/, "").toLowerCase();
+  return VALID_PAGES.has(raw) ? raw : "home";
+}
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
+  const auth = useAuth();
   const currency = useCurrency();
+  const [page, setPage] = useState(getPageFromHash);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [loginPrefillEmail, setLoginPrefillEmail] = useState("");
+  const [loginNotice, setLoginNotice] = useState("");
 
   const {
     health,
@@ -22,96 +37,140 @@ export default function App() {
     selectTask,
     startNewResearch,
     removeTask,
-  } = useResearch();
+  } = useResearch(auth.user?.user_id || "");
+
+  const navigate = useCallback((nextPage) => {
+    const target = VALID_PAGES.has(nextPage) ? nextPage : "home";
+    setPage(target);
+    window.location.hash = target === "home" ? "#/" : `#/${target}`;
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => setPage(getPageFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  // Protect Dashboard route: redirect to Login if unauthenticated
+  useEffect(() => {
+    if (!auth.checkingSession && page === "dashboard" && !auth.isAuthenticated) {
+      navigate("login");
+    }
+  }, [auth.checkingSession, auth.isAuthenticated, page, navigate]);
+
+  const handleLogout = useCallback(() => {
+    auth.logout();
+    setMobileMenuOpen(false);
+    setLoginNotice("");
+    navigate("home");
+  }, [auth, navigate]);
+
+  if (page === "home") {
+    return (
+      <HomePage
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        isAuthenticated={auth.isAuthenticated}
+        user={auth.user}
+        onNavigate={navigate}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (page === "register") {
+    return (
+      <RegisterPage
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onRegister={auth.register}
+        onRegisteredSuccess={(email) => {
+          setLoginPrefillEmail(email);
+          setLoginNotice("Account created! Please sign in to open your dashboard.");
+          navigate("login");
+        }}
+        onNavigate={navigate}
+      />
+    );
+  }
+
+  if (page === "login" || !auth.isAuthenticated) {
+    return (
+      <LoginPage
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onLogin={async (creds) => {
+          setLoginNotice("");
+          return auth.login(creds);
+        }}
+        onNavigate={navigate}
+        initialEmail={loginPrefillEmail}
+        successBanner={loginNotice}
+      />
+    );
+  }
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 transition-colors duration-150 dark:bg-slate-950 dark:text-slate-100 md:h-screen md:flex-row">
-      {/* Mobile Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 md:hidden">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="Open navigation menu"
-            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 dark:border-slate-700 dark:text-slate-300"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
-              <SearchCheck className="h-4 w-4" />
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 transition-colors duration-150 dark:bg-slate-950 dark:text-slate-100 md:h-screen">
+      <DashboardNavbar
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        user={auth.user}
+        onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        onNewResearch={startNewResearch}
+        onGoHome={() => navigate("home")}
+        onLogout={handleLogout}
+      />
+
+      <div className="flex min-h-0 flex-1 flex-row">
+        {/* Desktop Sidebar */}
+        <div className="hidden md:flex md:h-full">
+          <Sidebar
+            user={auth.user}
+            health={health}
+            healthError={healthError}
+            history={history}
+            activeTaskId={activeTask?.task_id}
+            onNewResearch={startNewResearch}
+            onSelectTask={selectTask}
+            onDeleteTask={removeTask}
+          />
+        </div>
+
+        {/* Mobile Drawer Sidebar */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 flex md:hidden">
+            <div
+              className="fixed inset-0 bg-slate-950/50"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <div className="relative z-10 h-full">
+              <Sidebar
+                user={auth.user}
+                health={health}
+                healthError={healthError}
+                history={history}
+                activeTaskId={activeTask?.task_id}
+                onNewResearch={startNewResearch}
+                onSelectTask={selectTask}
+                onDeleteTask={removeTask}
+                onGoHome={() => navigate("home")}
+                onCloseMobile={() => setMobileMenuOpen(false)}
+              />
             </div>
-            <span className="text-sm font-bold text-slate-900 dark:text-white">WebTrace AI</span>
           </div>
-        </div>
+        )}
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={startNewResearch}
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white"
-          >
-            <Plus className="h-3.5 w-3.5" /> New
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-        </div>
-      </div>
-
-      {/* Desktop Sidebar */}
-      <div className="hidden md:flex md:h-full">
-        <Sidebar
-          theme={theme}
-          onToggleTheme={toggleTheme}
+        <ResearchPage
           health={health}
-          healthError={healthError}
-          history={history}
-          activeTaskId={activeTask?.task_id}
+          activeTask={activeTask}
+          isSubmitting={isSubmitting}
+          submitError={submitError}
+          onStartResearch={launchResearch}
           onNewResearch={startNewResearch}
-          onSelectTask={selectTask}
-          onDeleteTask={removeTask}
+          currency={currency}
         />
       </div>
-
-      {/* Mobile Drawer Sidebar */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
-          <div
-            className="fixed inset-0 bg-slate-950/50"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div className="relative z-10 h-full">
-            <Sidebar
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              health={health}
-              healthError={healthError}
-              history={history}
-              activeTaskId={activeTask?.task_id}
-              onNewResearch={startNewResearch}
-              onSelectTask={selectTask}
-              onDeleteTask={removeTask}
-              onCloseMobile={() => setMobileMenuOpen(false)}
-            />
-          </div>
-        </div>
-      )}
-
-      <ResearchPage
-        health={health}
-        activeTask={activeTask}
-        isSubmitting={isSubmitting}
-        submitError={submitError}
-        onStartResearch={launchResearch}
-        onNewResearch={startNewResearch}
-        currency={currency}
-      />
     </div>
   );
 }

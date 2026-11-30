@@ -51,6 +51,7 @@ class ProgressEvent(BaseModel):
 
 class ResearchTaskResponse(BaseModel):
     task_id: str
+    user_id: str = ""
     question: str
     urls: list[str] = Field(default_factory=list)
     status: TaskStatus

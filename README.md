@@ -41,7 +41,9 @@ User Question (+ Optional URLs)
 - `schemas/research.py` — Pydantic request/response schemas (`ResearchRequest`, `EvidenceItem`, `SourceSummary`, `ProgressEvent`, `ResearchTaskResponse`).
 - `services/gemini_client.py` — Official `google-genai` SDK wrapper with structured JSON schema support.
 - `services/storage.py` — SQLite persistence (`backend/data/webtrace.db`) for research history.
-- `routes/health.py` & `routes/research.py` — `GET /api/health`, `POST /api/research`, `GET /api/research`, `GET /api/research/{task_id}`, `DELETE /api/research/{task_id}`, and `GET /api/research/{task_id}/events` (SSE).
+- `routes/auth.py` — `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` (PBKDF2-SHA256 passwords + signed HMAC bearer tokens).
+- `routes/health.py` & `routes/research.py` — `GET /api/health`, plus user-scoped `POST /api/research`, `GET /api/research`, `GET /api/research/{task_id}`, `DELETE /api/research/{task_id}`, and `GET /api/research/{task_id}/events` (SSE).
+- `routes/currency.py` — `GET /api/currency/rates` & `GET /api/currency/convert` (166 world currencies via ExchangeRate-API).
 
 ---
 

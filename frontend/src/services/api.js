@@ -1,6 +1,16 @@
 import axios from "axios";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+export const TOKEN_STORAGE_KEY = "webtrace-token";
+export const USER_STORAGE_KEY = "webtrace-user";
+
+export function getStoredToken() {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -10,8 +20,31 @@ const apiClient = axios.create({
   timeout: 20000,
 });
 
+apiClient.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
 export async function getHealth() {
   const { data } = await apiClient.get("/api/health");
+  return data;
+}
+
+export async function registerUser(payload) {
+  const { data } = await apiClient.post("/api/auth/register", payload);
+  return data;
+}
+
+export async function loginUser(payload) {
+  const { data } = await apiClient.post("/api/auth/login", payload);
+  return data;
+}
+
+export async function getCurrentUser() {
+  const { data } = await apiClient.get("/api/auth/me");
   return data;
 }
 
@@ -40,5 +73,7 @@ export async function getCurrencyRates(base = "USD") {
 }
 
 export function getResearchEventsUrl(taskId) {
-  return `${API_BASE_URL}/api/research/${taskId}/events`;
+  const token = getStoredToken();
+  const base = `${API_BASE_URL}/api/research/${taskId}/events`;
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }

@@ -24,6 +24,8 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     database_path: str = "data/webtrace.db"
+    auth_secret_key: str = ""
+    auth_token_expire_hours: int = 72
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),

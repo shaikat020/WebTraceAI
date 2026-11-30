@@ -104,7 +104,7 @@ export default function ResearchForm({
           <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>
-              <strong>GEMINI_API_KEY is not configured.</strong> Add your key to{" "}
+              <strong>AI API key is not configured.</strong> Add your key to{" "}
               <code className="rounded bg-amber-100 px-1 py-0.5 dark:bg-amber-900/60">
                 backend/.env
               </code>{" "}

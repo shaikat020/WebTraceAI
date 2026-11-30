@@ -44,8 +44,8 @@ export default function ResearchPage({
             )}
             <p className="text-sm text-slate-500 dark:text-slate-400">
               {activeTask
-                ? "Live browser navigation, Gemini extraction, and verbatim quote verification."
-                : "Ask a question to search the web automatically or supply target URLs for Playwright + Gemini verification."}
+                ? "Live browser navigation, AI extraction, and verbatim quote verification."
+                : "Ask a question to search the web automatically or supply target URLs for Playwright + AI verification."}
             </p>
           </div>
 

@@ -9,6 +9,7 @@ from app.agent.search import SearchResult
 from app.agent.verifier import AuditResult, FactSupportJudgment
 from app.config import Settings
 from app.main import create_app
+from app.services.auth import AuthService
 from app.services.gemini_client import GeminiClient
 from app.services.orchestrator import ResearchOrchestrator
 from app.services.storage import ResearchStorage
@@ -122,24 +123,47 @@ def test_end_to_end_api_research_pipeline(tmp_path):
 
     app = create_app()
     with TestClient(app) as client:
+        storage = ResearchStorage(tmp_path / "test_webtrace.db")
+        app.state.storage = storage
+        app.state.auth_service = AuthService(storage=storage, settings=settings)
         app.state.orchestrator = ResearchOrchestrator(
             settings=settings,
-            storage=ResearchStorage(tmp_path / "test_webtrace.db"),
+            storage=storage,
             gemini_client=gemini,
             search_provider=FakeSearchProvider(),
             browser_factory=FakeBrowser,
         )
 
+        reg = client.post(
+            "/api/auth/register",
+            json={
+                "name": "Alice",
+                "email": "alice@example.com",
+                "username": "alice_dev",
+                "password": "password123",
+                "confirm_password": "password123",
+            },
+        )
+        assert reg.status_code == 201
+        login = client.post(
+            "/api/auth/login",
+            json={"email": "alice@example.com", "password": "password123"},
+        )
+        assert login.status_code == 200
+        token = login.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
         resp = client.post(
             "/api/research",
             json={"question": "Compare annual prices of HostOne and HostTwo"},
+            headers=headers,
         )
         assert resp.status_code == 202
         task_id = resp.json()["task_id"]
 
         final_data = None
         for _ in range(30):
-            poll = client.get(f"/api/research/{task_id}")
+            poll = client.get(f"/api/research/{task_id}", headers=headers)
             assert poll.status_code == 200
             data = poll.json()
             if data["status"] in ("completed", "failed"):
@@ -154,16 +178,16 @@ def test_end_to_end_api_research_pipeline(tmp_path):
         assert all(ev["verified"] is True for ev in final_data["evidence"])
         assert len(final_data["sources"]) == 2
 
-        history = client.get("/api/research")
+        history = client.get("/api/research", headers=headers)
         assert history.status_code == 200
         assert len(history.json()) == 1
 
-        with client.stream("GET", f"/api/research/{task_id}/events") as sse:
+        with client.stream("GET", f"/api/research/{task_id}/events?token={token}") as sse:
             assert sse.status_code == 200
             body = "".join(sse.iter_text())
             assert "event: progress" in body
             assert "event: done" in body
 
-        deleted = client.delete(f"/api/research/{task_id}")
+        deleted = client.delete(f"/api/research/{task_id}", headers=headers)
         assert deleted.status_code == 204
-        assert client.get(f"/api/research/{task_id}").status_code == 404
+        assert client.get(f"/api/research/{task_id}", headers=headers).status_code == 404

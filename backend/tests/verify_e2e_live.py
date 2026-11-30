@@ -27,12 +27,12 @@ async def main() -> int:
         urls=["https://www.python.org/"],
         max_pages=2,
     )
-    task = orchestrator.create_task(req)
+    task = orchestrator.create_task(req, user_id="e2e-verify")
     print(f"Started live task {task.task_id} (model={settings.gemini_model}, fallback={settings.gemini_fallback_model})...")
 
     seen_progress = 0
     for _ in range(240):
-        current = orchestrator.get_task(task.task_id)
+        current = orchestrator.get_task(task.task_id, user_id="e2e-verify")
         if current:
             while seen_progress < len(current.progress):
                 ev = current.progress[seen_progress]

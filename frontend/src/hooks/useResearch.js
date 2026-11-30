@@ -8,7 +8,7 @@ import {
   startResearch,
 } from "../services/api";
 
-export function useResearch() {
+export function useResearch(userId) {
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState("");
   const [history, setHistory] = useState([]);
@@ -32,22 +32,33 @@ export function useResearch() {
 
   const refreshHealthAndHistory = useCallback(async () => {
     try {
-      const [healthData, historyData] = await Promise.all([
-        getHealth(),
-        listResearchHistory(25),
-      ]);
+      const healthData = await getHealth();
       setHealth(healthData);
       setHealthError("");
-      setHistory(historyData);
-    } catch (err) {
+    } catch {
       setHealthError("Cannot reach backend API. Make sure FastAPI is running on port 8000.");
     }
-  }, []);
+
+    if (!userId) {
+      setHistory([]);
+      return;
+    }
+
+    try {
+      const historyData = await listResearchHistory(25);
+      setHistory(historyData);
+    } catch {
+      setHistory([]);
+    }
+  }, [userId]);
 
   useEffect(() => {
+    stopLiveUpdates();
+    setActiveTask(null);
+    setSubmitError("");
     refreshHealthAndHistory();
     return () => stopLiveUpdates();
-  }, [refreshHealthAndHistory, stopLiveUpdates]);
+  }, [userId, refreshHealthAndHistory, stopLiveUpdates]);
 
   const startPollingFallback = useCallback(
     (taskId) => {
@@ -62,7 +73,7 @@ export function useResearch() {
             setHistory(historyData);
           }
         } catch {
-          // Keep polling quietly on transient network hiccup
+          // Keep polling quietly on transient hiccup
         }
       }, 1500);
     },

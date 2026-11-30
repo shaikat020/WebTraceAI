@@ -60,11 +60,12 @@ class ResearchOrchestrator:
         self._subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
         self._background_tasks: set[asyncio.Task] = set()
 
-    def create_task(self, request: ResearchRequest) -> ResearchTaskResponse:
+    def create_task(self, request: ResearchRequest, user_id: str = "default") -> ResearchTaskResponse:
         now = datetime.now(timezone.utc)
         task_id = uuid.uuid4().hex[:12]
         task = ResearchTaskResponse(
             task_id=task_id,
+            user_id=user_id,
             question=request.question.strip(),
             urls=[u.strip() for u in request.urls if u.strip()],
             status=TaskStatus.PENDING,
@@ -87,21 +88,27 @@ class ResearchOrchestrator:
         bg.add_done_callback(self._background_tasks.discard)
         return task
 
-    def get_task(self, task_id: str) -> Optional[ResearchTaskResponse]:
-        if task_id in self._tasks:
-            return self._tasks[task_id]
-        stored = self.storage.get_task(task_id)
+    def get_task(self, task_id: str, user_id: str) -> Optional[ResearchTaskResponse]:
+        cached = self._tasks.get(task_id)
+        if cached is not None:
+            return cached if cached.user_id == user_id else None
+        stored = self.storage.get_task(task_id, user_id=user_id)
         if stored is not None:
             self._tasks[task_id] = stored
         return stored
 
-    def list_tasks(self, limit: int = 25) -> list[ResearchTaskResponse]:
-        return self.storage.list_tasks(limit=limit)
+    def list_tasks(self, user_id: str, limit: int = 25) -> list[ResearchTaskResponse]:
+        return self.storage.list_tasks(user_id=user_id, limit=limit)
 
-    def delete_task(self, task_id: str) -> bool:
-        self._tasks.pop(task_id, None)
-        self._subscribers.pop(task_id, None)
-        return self.storage.delete_task(task_id)
+    def delete_task(self, task_id: str, user_id: str) -> bool:
+        cached = self._tasks.get(task_id)
+        if cached is not None and cached.user_id != user_id:
+            return False
+        deleted = self.storage.delete_task(task_id, user_id=user_id)
+        if deleted:
+            self._tasks.pop(task_id, None)
+            self._subscribers.pop(task_id, None)
+        return deleted
 
     def _emit_progress(self, task_id: str, step: str, message: str, status: str = "info") -> None:
         task = self._tasks[task_id]
@@ -115,9 +122,9 @@ class ResearchOrchestrator:
         for queue in list(self._subscribers.get(task_id, [])):
             queue.put_nowait(payload)
 
-    async def subscribe(self, task_id: str) -> AsyncGenerator[str, None]:
+    async def subscribe(self, task_id: str, user_id: str) -> AsyncGenerator[str, None]:
         """Yield Server-Sent Events for a research task until completion or failure."""
-        task = self.get_task(task_id)
+        task = self.get_task(task_id, user_id=user_id)
         if task is None:
             yield f"event: error\ndata: {json.dumps({'message': 'Task not found'})}\n\n"
             return
