@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowRight, AtSign, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { AuthNavbar } from "../components/Navbars";
 import Footer from "../components/Footer";
+import { extractApiError } from "../services/api";
 
 export default function RegisterPage({
   theme,
@@ -43,11 +44,11 @@ export default function RegisterPage({
       });
       onRegisteredSuccess(email.trim());
     } catch (err) {
-      const detail = err.response?.data?.detail;
       setError(
-        typeof detail === "string"
-          ? detail
-          : "Registration failed. Check all fields (password must be at least 6 characters)."
+        extractApiError(
+          err,
+          "Registration failed. Check all fields (password must be at least 6 characters)."
+        )
       );
     } finally {
       setSubmitting(false);

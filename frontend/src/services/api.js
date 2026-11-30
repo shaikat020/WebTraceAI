@@ -17,8 +17,40 @@ const apiClient = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
-  timeout: 20000,
+  timeout: 65000,
 });
+
+export function extractApiError(err, fallback) {
+  if (!err?.response) {
+    if (err?.code === "ECONNABORTED") {
+      return "Request timed out while waking up the backend server. Please wait a few seconds and try again.";
+    }
+    const host = typeof window !== "undefined" ? window.location.hostname : "";
+    if (!API_BASE_URL && host && host !== "localhost" && host !== "127.0.0.1") {
+      return "Backend API URL is not configured (set VITE_API_BASE_URL in Vercel and redeploy).";
+    }
+    return "Cannot reach backend server. Check that your Render backend is Live and CORS_ORIGINS includes this site.";
+  }
+
+  const { status, data } = err.response;
+  const detail = data?.detail;
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map((item) => item?.msg || item?.message || "")
+      .filter(Boolean)
+      .join(" ");
+  }
+  if (status === 404 || status === 405) {
+    return `API endpoint returned HTTP ${status}. Check that VITE_API_BASE_URL points to your Render backend.`;
+  }
+  if (status >= 500) {
+    return `Backend server error (HTTP ${status}). Check Render logs and database connection.`;
+  }
+  return fallback;
+}
 
 apiClient.interceptors.request.use((config) => {
   const token = getStoredToken();

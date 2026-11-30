@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { AuthNavbar } from "../components/Navbars";
 import Footer from "../components/Footer";
+import { extractApiError } from "../services/api";
 
 export default function LoginPage({
   theme,
@@ -25,7 +26,7 @@ export default function LoginPage({
       await onLogin({ email: email.trim(), password });
       onNavigate("dashboard");
     } catch (err) {
-      setError(err.response?.data?.detail || "Invalid email/username or password.");
+      setError(extractApiError(err, "Invalid email/username or password."));
     } finally {
       setSubmitting(false);
     }
