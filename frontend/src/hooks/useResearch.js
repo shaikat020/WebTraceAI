@@ -17,6 +17,7 @@ import {
 export function useResearch(userId) {
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState("");
+  const [checkingHealth, setCheckingHealth] = useState(true);
   const [history, setHistory] = useState([]);
   const [collections, setCollections] = useState([]);
   const [selectedCollectionFilter, setSelectedCollectionFilter] = useState("ALL");
@@ -26,6 +27,7 @@ export function useResearch(userId) {
 
   const eventSourceRef = useRef(null);
   const pollTimerRef = useRef(null);
+  const healthRetryRef = useRef(null);
 
   const stopLiveUpdates = useCallback(() => {
     if (eventSourceRef.current) {
@@ -38,14 +40,34 @@ export function useResearch(userId) {
     }
   }, []);
 
-  const refreshHealthAndHistory = useCallback(async () => {
+  const refreshHealthAndHistory = useCallback(async (attempt = 0) => {
+    if (healthRetryRef.current) {
+      clearTimeout(healthRetryRef.current);
+      healthRetryRef.current = null;
+    }
+    if (attempt === 0) {
+      setCheckingHealth(true);
+    }
     try {
       const healthData = await getHealth();
       setHealth(healthData);
       setHealthError("");
+      setCheckingHealth(false);
     } catch (err) {
-      setHealthError(
-        extractApiError(err, "Cannot reach backend API. The server may be waking up.")
+      setHealth(null);
+      const isInitialRetry = attempt === 0;
+      if (!isInitialRetry) {
+        setHealthError(
+          extractApiError(err, "Backend is currently under maintenance.")
+        );
+        setCheckingHealth(false);
+      }
+      // Retry quickly once during cold start, then keep checking every 12s until Render recovers
+      healthRetryRef.current = setTimeout(
+        () => {
+          refreshHealthAndHistory(attempt + 1);
+        },
+        isInitialRetry ? 6000 : 12000
       );
     }
 
@@ -73,8 +95,14 @@ export function useResearch(userId) {
     setActiveTask(null);
     setSelectedCollectionFilter("ALL");
     setSubmitError("");
-    refreshHealthAndHistory();
-    return () => stopLiveUpdates();
+    refreshHealthAndHistory(0);
+    return () => {
+      stopLiveUpdates();
+      if (healthRetryRef.current) {
+        clearTimeout(healthRetryRef.current);
+        healthRetryRef.current = null;
+      }
+    };
   }, [userId, refreshHealthAndHistory, stopLiveUpdates]);
 
   const startPollingFallback = useCallback(
@@ -251,6 +279,7 @@ export function useResearch(userId) {
   return {
     health,
     healthError,
+    checkingHealth,
     history,
     collections,
     selectedCollectionFilter,

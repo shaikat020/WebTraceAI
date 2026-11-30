@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import BackendStatusCard from "./BackendStatusCard";
 
 const STARTER_PROMPTS = [
   {
@@ -40,6 +41,9 @@ const STARTER_PROMPTS = [
 
 export default function ResearchForm({
   health,
+  healthError,
+  checkingHealth,
+  onRetryHealth,
   collections = [],
   defaultCollectionId = "",
   isSubmitting,
@@ -75,8 +79,10 @@ export default function ResearchForm({
     setUrls(starter.urls.length > 0 ? starter.urls : [""]);
   };
 
+  const backendOffline = Boolean(healthError) && !health && !checkingHealth;
+
   const submitForm = () => {
-    if (!question.trim() || isSubmitting || isRunning) return;
+    if (!question.trim() || isSubmitting || isRunning || backendOffline) return;
     const cleanedUrls = urls.map((u) => u.trim()).filter(Boolean);
     onSubmit({
       question: question.trim(),
@@ -104,6 +110,15 @@ export default function ResearchForm({
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <BackendStatusCard
+          variant="banner"
+          health={health}
+          healthError={healthError}
+          checkingHealth={checkingHealth}
+          onRetry={onRetryHealth}
+          maintenanceMessage="Backend is currently under maintenance or restarting. You can browse saved work, while new research tasks are paused until connection resumes."
+        />
+
         {geminiMissing && (
           <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -250,11 +265,17 @@ export default function ResearchForm({
 
             <button
               type="submit"
-              disabled={isSubmitting || isRunning || !question.trim()}
+              disabled={backendOffline || isSubmitting || isRunning || !question.trim()}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
             >
               <span>
-                {isSubmitting ? "Starting..." : isRunning ? "Researching..." : "Start Research"}
+                {backendOffline
+                  ? "Backend Maintenance"
+                  : isSubmitting
+                  ? "Starting..."
+                  : isRunning
+                  ? "Researching..."
+                  : "Start Research"}
               </span>
               <ArrowRight className="h-4 w-4" />
             </button>

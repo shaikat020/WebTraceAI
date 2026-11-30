@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { HomeNavbar } from "../components/Navbars";
+import BackendStatusCard from "../components/BackendStatusCard";
 import Footer from "../components/Footer";
 
 const FEATURES = [
@@ -49,6 +50,10 @@ export default function HomePage({
   onToggleTheme,
   isAuthenticated,
   user,
+  health,
+  healthError,
+  checkingHealth,
+  onRetryHealth,
   onNavigate,
   onLogout,
 }) {
@@ -112,6 +117,14 @@ export default function HomePage({
                 </>
               )}
             </div>
+
+            <BackendStatusCard
+              variant="home"
+              health={health}
+              healthError={healthError}
+              checkingHealth={checkingHealth}
+              onRetry={onRetryHealth}
+            />
           </div>
         </section>
 

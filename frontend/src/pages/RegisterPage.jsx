@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, AtSign, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { AuthNavbar } from "../components/Navbars";
+import BackendStatusCard from "../components/BackendStatusCard";
 import Footer from "../components/Footer";
 import { extractApiError } from "../services/api";
 
@@ -10,6 +11,10 @@ export default function RegisterPage({
   onRegister,
   onRegisteredSuccess,
   onNavigate,
+  health,
+  healthError,
+  checkingHealth,
+  onRetryHealth,
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -20,12 +25,14 @@ export default function RegisterPage({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const backendOffline = Boolean(healthError) && !health && !checkingHealth;
 
   const passwordsMismatch =
     confirmPassword.length > 0 && password !== confirmPassword;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (backendOffline) return;
     setError("");
 
     if (password !== confirmPassword) {
@@ -65,6 +72,17 @@ export default function RegisterPage({
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Register to keep your own private research history and citations.
           </p>
+
+          <div className="mt-4">
+            <BackendStatusCard
+              variant="banner"
+              health={health}
+              healthError={healthError}
+              checkingHealth={checkingHealth}
+              onRetry={onRetryHealth}
+              maintenanceMessage="Backend is currently under maintenance or waking up. Account registration is paused until the server responds."
+            />
+          </div>
 
           {error && (
             <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
@@ -216,10 +234,16 @@ export default function RegisterPage({
 
             <button
               type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+              disabled={backendOffline || submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <span>{submitting ? "Creating account..." : "Register Account"}</span>
+              <span>
+                {backendOffline
+                  ? "Backend Under Maintenance"
+                  : submitting
+                  ? "Creating account..."
+                  : "Register Account"}
+              </span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>

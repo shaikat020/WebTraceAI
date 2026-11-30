@@ -1,10 +1,15 @@
 import { useState } from "react";
 import { ExternalLink, Loader2, MessageSquarePlus, Quote, Send } from "lucide-react";
 import { extractApiError } from "../services/api";
+import BackendStatusCard from "./BackendStatusCard";
 import PriceAnnotatedText from "./PriceAnnotatedText";
 
 export default function FollowUpChat({
   task,
+  health,
+  healthError,
+  checkingHealth,
+  onRetryHealth,
   onAskFollowUp,
   targetCurrency,
   rates,
@@ -16,10 +21,11 @@ export default function FollowUpChat({
   if (!task || task.status !== "completed") return null;
 
   const followUps = task.follow_ups || [];
+  const backendOffline = Boolean(healthError) && !health && !checkingHealth;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!question.trim() || sending) return;
+    if (!question.trim() || sending || backendOffline) return;
     setError("");
     setSending(true);
     try {
@@ -99,6 +105,15 @@ export default function FollowUpChat({
         </div>
       )}
 
+      <BackendStatusCard
+        variant="banner"
+        health={health}
+        healthError={healthError}
+        checkingHealth={checkingHealth}
+        onRetry={onRetryHealth}
+        maintenanceMessage="Follow-up chat is paused while the backend is under maintenance."
+      />
+
       {error && (
         <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
           {error}
@@ -117,8 +132,8 @@ export default function FollowUpChat({
         />
         <button
           type="submit"
-          disabled={sending || !question.trim()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+          disabled={backendOffline || sending || !question.trim()}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {sending ? (
             <>

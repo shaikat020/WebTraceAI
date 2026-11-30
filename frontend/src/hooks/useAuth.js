@@ -51,8 +51,8 @@ export function useAuth() {
         if (active) {
           persistSession(currentToken, freshUser);
         }
-      } catch {
-        if (active) {
+      } catch (err) {
+        if (active && err?.response?.status === 401) {
           persistSession("", null);
         }
       } finally {

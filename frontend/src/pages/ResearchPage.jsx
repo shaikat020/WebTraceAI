@@ -43,6 +43,9 @@ class ResultsErrorBoundary extends Component {
 
 export default function ResearchPage({
   health,
+  healthError,
+  checkingHealth,
+  onRetryHealth,
   collections = [],
   selectedCollectionFilter = "ALL",
   activeTask,
@@ -132,6 +135,9 @@ export default function ResearchPage({
         {!activeTask && (
           <ResearchForm
             health={health}
+            healthError={healthError}
+            checkingHealth={checkingHealth}
+            onRetryHealth={onRetryHealth}
             collections={collections}
             defaultCollectionId={defaultCol}
             isSubmitting={isSubmitting}
@@ -159,6 +165,10 @@ export default function ResearchPage({
           />
           <FollowUpChat
             task={activeTask}
+            health={health}
+            healthError={healthError}
+            checkingHealth={checkingHealth}
+            onRetryHealth={onRetryHealth}
             onAskFollowUp={onAskFollowUp}
             targetCurrency={currency.targetCurrency}
             rates={currency.rates}

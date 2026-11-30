@@ -1,10 +1,8 @@
 import { useState } from "react";
 import {
-  AlertCircle,
   CheckCircle2,
   Clock,
   FolderKanban,
-  Globe,
   History,
   Plus,
   Trash2,
@@ -12,6 +10,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import BackendStatusCard from "./BackendStatusCard";
 
 function StatusDot({ status }) {
   if (status === "completed") {
@@ -27,6 +26,8 @@ export default function Sidebar({
   user,
   health,
   healthError,
+  checkingHealth,
+  onRetryHealth,
   history,
   collections = [],
   selectedCollectionFilter = "ALL",
@@ -126,37 +127,13 @@ export default function Sidebar({
         </button>
       </div>
 
-      <div className="mx-3.5 mb-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/60">
-        {healthError ? (
-          <div className="flex items-start gap-2 text-rose-700 dark:text-rose-400">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{healthError}</span>
-          </div>
-        ) : health ? (
-          <div className="space-y-1.5 text-slate-600 dark:text-slate-300">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-slate-700 dark:text-slate-300">Backend</span>
-              <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-                <Globe className="h-3.5 w-3.5" /> Connected
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-slate-700 dark:text-slate-300">AI Engine</span>
-              <span
-                className={`truncate font-medium ${
-                  health.gemini_configured
-                    ? "text-emerald-700 dark:text-emerald-400"
-                    : "text-amber-700 dark:text-amber-400"
-                }`}
-              >
-                {health.gemini_configured ? "Ready" : "Key Missing"}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <span className="text-slate-500 dark:text-slate-400">Checking backend status...</span>
-        )}
-      </div>
+      <BackendStatusCard
+        variant="sidebar"
+        health={health}
+        healthError={healthError}
+        checkingHealth={checkingHealth}
+        onRetry={onRetryHealth}
+      />
 
       {/* Research Collections */}
       <div className="mx-3.5 mb-3 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 dark:border-slate-800 dark:bg-slate-950/40">

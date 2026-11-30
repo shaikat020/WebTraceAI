@@ -29,6 +29,7 @@ export default function App() {
   const {
     health,
     healthError,
+    checkingHealth,
     history,
     collections,
     selectedCollectionFilter,
@@ -44,6 +45,7 @@ export default function App() {
     removeCollection,
     moveTaskToCollection,
     askFollowUp,
+    refreshHealthAndHistory,
   } = useResearch(auth.user?.user_id || "");
 
   const navigate = useCallback((nextPage) => {
@@ -79,6 +81,10 @@ export default function App() {
         onToggleTheme={toggleTheme}
         isAuthenticated={auth.isAuthenticated}
         user={auth.user}
+        health={health}
+        healthError={healthError}
+        checkingHealth={checkingHealth}
+        onRetryHealth={() => refreshHealthAndHistory(0)}
         onNavigate={navigate}
         onLogout={handleLogout}
       />
@@ -97,6 +103,10 @@ export default function App() {
           navigate("login");
         }}
         onNavigate={navigate}
+        health={health}
+        healthError={healthError}
+        checkingHealth={checkingHealth}
+        onRetryHealth={() => refreshHealthAndHistory(0)}
       />
     );
   }
@@ -113,6 +123,10 @@ export default function App() {
         onNavigate={navigate}
         initialEmail={loginPrefillEmail}
         successBanner={loginNotice}
+        health={health}
+        healthError={healthError}
+        checkingHealth={checkingHealth}
+        onRetryHealth={() => refreshHealthAndHistory(0)}
       />
     );
   }
@@ -136,6 +150,8 @@ export default function App() {
             user={auth.user}
             health={health}
             healthError={healthError}
+            checkingHealth={checkingHealth}
+            onRetryHealth={() => refreshHealthAndHistory(0)}
             history={history}
             collections={collections}
             selectedCollectionFilter={selectedCollectionFilter}
@@ -161,6 +177,8 @@ export default function App() {
                 user={auth.user}
                 health={health}
                 healthError={healthError}
+                checkingHealth={checkingHealth}
+                onRetryHealth={() => refreshHealthAndHistory(0)}
                 history={history}
                 collections={collections}
                 selectedCollectionFilter={selectedCollectionFilter}
@@ -180,6 +198,9 @@ export default function App() {
 
         <ResearchPage
           health={health}
+          healthError={healthError}
+          checkingHealth={checkingHealth}
+          onRetryHealth={() => refreshHealthAndHistory(0)}
           collections={collections}
           selectedCollectionFilter={selectedCollectionFilter}
           activeTask={activeTask}

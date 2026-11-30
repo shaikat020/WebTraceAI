@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { AuthNavbar } from "../components/Navbars";
+import BackendStatusCard from "../components/BackendStatusCard";
 import Footer from "../components/Footer";
 import { extractApiError } from "../services/api";
 
@@ -11,15 +12,21 @@ export default function LoginPage({
   onNavigate,
   initialEmail = "",
   successBanner = "",
+  health,
+  healthError,
+  checkingHealth,
+  onRetryHealth,
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const backendOffline = Boolean(healthError) && !health && !checkingHealth;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (backendOffline) return;
     setError("");
     setSubmitting(true);
     try {
@@ -42,6 +49,17 @@ export default function LoginPage({
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Access your private research workspace and saved history.
           </p>
+
+          <div className="mt-4">
+            <BackendStatusCard
+              variant="banner"
+              health={health}
+              healthError={healthError}
+              checkingHealth={checkingHealth}
+              onRetry={onRetryHealth}
+              maintenanceMessage="Backend is currently under maintenance or waking up. Sign-in is paused until the server responds."
+            />
+          </div>
 
           {successBanner && (
             <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
@@ -109,10 +127,12 @@ export default function LoginPage({
 
             <button
               type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+              disabled={backendOffline || submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <span>{submitting ? "Signing in..." : "Sign In"}</span>
+              <span>
+                {backendOffline ? "Backend Under Maintenance" : submitting ? "Signing in..." : "Sign In"}
+              </span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
