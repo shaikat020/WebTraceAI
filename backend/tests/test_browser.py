@@ -56,3 +56,31 @@ def test_live_playwright_fetch_example_com():
     assert "Example Domain" in result.title
     assert "Example Domain" in result.text
     assert len(result.links) >= 1
+
+
+def test_low_memory_mode_skips_playwright_when_httpx_sufficient(monkeypatch):
+    from app.agent.browser import PageContent
+
+    browser = WebBrowser(low_memory_mode=True)
+    playwright_started = False
+
+    def fake_start():
+        nonlocal playwright_started
+        playwright_started = True
+
+    monkeypatch.setattr(browser, "_start_sync", fake_start)
+    monkeypatch.setattr(
+        browser,
+        "_fetch_via_httpx",
+        lambda url: PageContent(
+            url=url,
+            final_url=url,
+            title="Pricing",
+            text="Starter Plan $10/month. " * 40,
+            success=True,
+        ),
+    )
+
+    result = browser._fetch_page_sync("https://example.com/pricing")
+    assert result.success is True
+    assert playwright_started is False

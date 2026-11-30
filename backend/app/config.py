@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -22,6 +23,7 @@ class Settings(BaseSettings):
     max_pages_per_task: int = 5
     max_nav_steps: int = 8
     page_timeout_ms: int = 20000
+    low_memory_mode: bool = False
     search_provider: str = "duckduckgo"
     search_results_limit: int = 6
 
@@ -45,6 +47,10 @@ class Settings(BaseSettings):
     def is_gemini_configured(self) -> bool:
         key = self.gemini_api_key.strip()
         return bool(key) and key != "your_gemini_api_key_here"
+
+    @property
+    def effective_low_memory_mode(self) -> bool:
+        return bool(self.low_memory_mode or os.getenv("RENDER", "").strip().lower() == "true")
 
     @property
     def resolved_database_path(self) -> Path:

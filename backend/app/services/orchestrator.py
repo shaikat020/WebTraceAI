@@ -72,6 +72,7 @@ class ResearchOrchestrator:
                 timeout_ms=timeout_ms,
                 max_pages=max_pages,
                 max_nav_steps=max_nav_steps,
+                low_memory_mode=self.settings.effective_low_memory_mode,
             )
         )
 
@@ -602,3 +603,17 @@ class ResearchOrchestrator:
             task.updated_at = datetime.now(timezone.utc)
             self._emit_progress(task_id, "failed", f"Research failed: {err_msg}", status="error")
             self._notify_subscribers(task_id, {"type": "done", "task": task.model_dump(mode="json")})
+        finally:
+            self._prune_task_cache()
+
+    def _prune_task_cache(self, max_cached: int = 10) -> None:
+        if len(self._tasks) <= max_cached:
+            return
+        finished = [
+            tid
+            for tid, item in self._tasks.items()
+            if item.status in {TaskStatus.COMPLETED, TaskStatus.FAILED}
+        ]
+        for tid in finished[:-max_cached]:
+            if not self._subscribers.get(tid):
+                self._tasks.pop(tid, None)

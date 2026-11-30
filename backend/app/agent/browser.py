@@ -215,10 +215,17 @@ class WebBrowser:
     NotImplementedError when FastAPI runs under `uvicorn --reload`.
     """
 
-    def __init__(self, timeout_ms: int = 20000, max_pages: int = 5, max_nav_steps: int = 8):
+    def __init__(
+        self,
+        timeout_ms: int = 20000,
+        max_pages: int = 5,
+        max_nav_steps: int = 8,
+        low_memory_mode: bool = False,
+    ):
         self.timeout_ms = timeout_ms
         self.max_pages = max_pages
         self.max_nav_steps = max_nav_steps
+        self.low_memory_mode = low_memory_mode
         self._executor: Optional[ThreadPoolExecutor] = None
         self._playwright: Optional[Playwright] = None
         self._browser: Optional[Browser] = None
@@ -282,8 +289,10 @@ class WebBrowser:
                 error=f"Redirected to disallowed URL: {final_reason}",
             )
 
-        author, published_date = extract_page_metadata(html)
-        title, text, links = extract_readable_content(html, final_url)
+        # Bound HTML buffer size before BeautifulSoup parsing on 512 MB containers.
+        bounded_html = html[:1_500_000] if len(html) > 1_500_000 else html
+        author, published_date = extract_page_metadata(bounded_html)
+        title, text, links = extract_readable_content(bounded_html, final_url)
 
         blocked_reason = _detect_access_block(title, text, status_code)
         if blocked_reason:
@@ -361,6 +370,11 @@ class WebBrowser:
             )
 
     def _fetch_page_sync(self, url: str) -> PageContent:
+        if self.low_memory_mode:
+            httpx_result = self._fetch_via_httpx(url)
+            if httpx_result.success and len(httpx_result.text.strip()) >= 400:
+                return httpx_result
+
         context = None
         page = None
         try:
@@ -430,13 +444,17 @@ class WebBrowser:
                     context.close()
                 except Exception:
                     pass
-            gc.collect()
+            if self.low_memory_mode:
+                self._close_sync()
+            else:
+                gc.collect()
 
     async def start(self) -> None:
         if self._executor is None:
             self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="playwright")
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(self._executor, self._start_sync)
+        if not self.low_memory_mode:
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(self._executor, self._start_sync)
 
     async def close(self) -> None:
         if self._executor is not None:
