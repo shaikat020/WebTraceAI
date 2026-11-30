@@ -41,6 +41,8 @@ class PageContent:
     success: bool = True
     error: Optional[str] = None
     blocked_reason: Optional[str] = None
+    author: Optional[str] = None
+    published_date: Optional[str] = None
 
 
 def normalize_url(url: str) -> str:
@@ -105,6 +107,46 @@ def validate_public_url(url: str, resolve_dns: bool = True) -> tuple[bool, str]:
             return False, f"Could not resolve hostname '{hostname}'."
 
     return True, ""
+
+
+def extract_page_metadata(html: str) -> tuple[Optional[str], Optional[str]]:
+    """Extract author and publication date from standard HTML meta/time tags if present."""
+    soup = BeautifulSoup(html, "html.parser")
+    author: Optional[str] = None
+    published_date: Optional[str] = None
+
+    for key in ("author", "article:author", "og:article:author", "twitter:creator", "dc.creator"):
+        tag = soup.find("meta", attrs={"name": key}) or soup.find("meta", attrs={"property": key})
+        if tag and tag.get("content"):
+            val = re.sub(r"\s+", " ", tag["content"]).strip()
+            if val:
+                author = val[:120]
+                break
+
+    for key in (
+        "article:published_time",
+        "og:published_time",
+        "publish_date",
+        "pubdate",
+        "date",
+        "dc.date",
+        "dcterms.created",
+    ):
+        tag = soup.find("meta", attrs={"property": key}) or soup.find("meta", attrs={"name": key})
+        if tag and tag.get("content"):
+            val = re.sub(r"\s+", " ", tag["content"]).strip()
+            if val:
+                published_date = val[:60]
+                break
+
+    if not published_date:
+        time_tag = soup.find("time")
+        if time_tag:
+            val = (time_tag.get("datetime") or time_tag.get_text(" ", strip=True) or "").strip()
+            if val:
+                published_date = val[:60]
+
+    return author, published_date
 
 
 def extract_readable_content(html: str, base_url: str, max_chars: int = 25000, max_links: int = 40) -> tuple[str, str, list[PageLink]]:
@@ -239,6 +281,7 @@ class WebBrowser:
 
             status_code = response.status if response else None
             html = page.content()
+            author, published_date = extract_page_metadata(html)
             title, text, links = extract_readable_content(html, final_url)
 
             blocked_reason = _detect_access_block(title, text, status_code)
@@ -283,6 +326,8 @@ class WebBrowser:
                 text=text,
                 links=links,
                 success=True,
+                author=author,
+                published_date=published_date,
             )
 
         except PlaywrightTimeoutError:

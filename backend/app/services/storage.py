@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from typing import Optional
 
-from app.schemas.research import ResearchTaskResponse
+from app.schemas.research import CollectionResponse, ResearchTaskResponse
 
 
 class ResearchStorage:
@@ -43,6 +43,22 @@ class ResearchStorage:
                 """
             )
 
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS collections (
+                    collection_id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_collections_user_created "
+                "ON collections (user_id, created_at DESC)"
+            )
+
             # Reset legacy unowned research_tasks table if user_id column is absent
             cols = {
                 row["name"]
@@ -50,12 +66,14 @@ class ResearchStorage:
             }
             if cols and "user_id" not in cols:
                 conn.execute("DROP TABLE research_tasks")
+                cols = set()
 
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS research_tasks (
                     task_id TEXT PRIMARY KEY,
                     user_id TEXT NOT NULL,
+                    collection_id TEXT NOT NULL DEFAULT '',
                     question TEXT NOT NULL,
                     status TEXT NOT NULL,
                     created_at TEXT NOT NULL,
@@ -64,6 +82,10 @@ class ResearchStorage:
                 )
                 """
             )
+            if cols and "collection_id" not in cols:
+                conn.execute(
+                    "ALTER TABLE research_tasks ADD COLUMN collection_id TEXT NOT NULL DEFAULT ''"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_research_tasks_user_created "
                 "ON research_tasks (user_id, created_at DESC)"
@@ -124,9 +146,10 @@ class ResearchStorage:
         with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                INSERT INTO research_tasks (task_id, user_id, question, status, created_at, updated_at, payload_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO research_tasks (task_id, user_id, collection_id, question, status, created_at, updated_at, payload_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(task_id) DO UPDATE SET
+                    collection_id = excluded.collection_id,
                     question = excluded.question,
                     status = excluded.status,
                     updated_at = excluded.updated_at,
@@ -135,6 +158,7 @@ class ResearchStorage:
                 (
                     task.task_id,
                     task.user_id,
+                    task.collection_id or "",
                     task.question,
                     task.status.value,
                     task.created_at.isoformat(),
@@ -142,6 +166,76 @@ class ResearchStorage:
                     payload,
                 ),
             )
+
+    def create_collection(
+        self,
+        collection_id: str,
+        user_id: str,
+        name: str,
+        description: str,
+        created_at: datetime,
+    ) -> CollectionResponse:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO collections (collection_id, user_id, name, description, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (collection_id, user_id, name, description, created_at.isoformat()),
+            )
+        return CollectionResponse(
+            collection_id=collection_id,
+            user_id=user_id,
+            name=name,
+            description=description,
+            created_at=created_at,
+        )
+
+    def list_collections(self, user_id: str) -> list[CollectionResponse]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT collection_id, user_id, name, description, created_at FROM collections WHERE user_id = ? ORDER BY created_at DESC",
+                (user_id,),
+            ).fetchall()
+        return [
+            CollectionResponse(
+                collection_id=row["collection_id"],
+                user_id=row["user_id"],
+                name=row["name"],
+                description=row["description"],
+                created_at=datetime.fromisoformat(row["created_at"]),
+            )
+            for row in rows
+        ]
+
+    def get_collection(self, collection_id: str, user_id: str) -> Optional[CollectionResponse]:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT collection_id, user_id, name, description, created_at FROM collections WHERE collection_id = ? AND user_id = ?",
+                (collection_id, user_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return CollectionResponse(
+            collection_id=row["collection_id"],
+            user_id=row["user_id"],
+            name=row["name"],
+            description=row["description"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+        )
+
+    def delete_collection(self, collection_id: str, user_id: str) -> bool:
+        tasks = self.list_tasks(user_id=user_id, limit=200)
+        for task in tasks:
+            if task.collection_id == collection_id:
+                task.collection_id = None
+                self.save_task(task)
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                "DELETE FROM collections WHERE collection_id = ? AND user_id = ?",
+                (collection_id, user_id),
+            )
+            return cursor.rowcount > 0
 
     def get_task(self, task_id: str, user_id: str) -> Optional[ResearchTaskResponse]:
         with closing(self._connect()) as conn:

@@ -40,6 +40,8 @@ const STARTER_PROMPTS = [
 
 export default function ResearchForm({
   health,
+  collections = [],
+  defaultCollectionId = "",
   isSubmitting,
   isRunning,
   submitError,
@@ -48,6 +50,7 @@ export default function ResearchForm({
   const [question, setQuestion] = useState("");
   const [urls, setUrls] = useState([""]);
   const [maxPages, setMaxPages] = useState(5);
+  const [collectionId, setCollectionId] = useState(defaultCollectionId);
 
   const handleUrlChange = (index, value) => {
     setUrls((prev) => prev.map((item, i) => (i === index ? value : item)));
@@ -79,6 +82,7 @@ export default function ResearchForm({
       question: question.trim(),
       urls: cleanedUrls,
       maxPages,
+      collectionId: collectionId || null,
     });
   };
 
@@ -223,6 +227,25 @@ export default function ResearchForm({
                   ))}
                 </select>
               </label>
+
+              {collections.length > 0 && (
+                <label className="inline-flex items-center gap-1.5">
+                  Collection:
+                  <select
+                    aria-label="Select research collection"
+                    value={collectionId}
+                    onChange={(e) => setCollectionId(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                  >
+                    <option value="">None</option>
+                    {collections.map((col) => (
+                      <option key={col.collection_id} value={col.collection_id}>
+                        {col.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
 
             <button

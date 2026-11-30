@@ -7,23 +7,47 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import AsyncGenerator, Callable, Optional
 
+from pydantic import BaseModel, Field
+
 from app.agent.answer_generator import AnswerGenerator
 from app.agent.browser import PageContent, WebBrowser, normalize_url, validate_public_url
+from app.agent.conflict_analyzer import ConflictAnalyzer
 from app.agent.extractor import FactExtractor
+from app.agent.knowledge_graph import KnowledgeGraphBuilder
 from app.agent.planner import ResearchPlanner
 from app.agent.search import SearchProvider, get_search_provider
+from app.agent.source_quality import SourceQualityAnalyzer
+from app.agent.timeline_extractor import TimelineExtractor
 from app.agent.verifier import EvidenceVerifier
 from app.config import Settings, get_settings
 from app.schemas.research import (
+    AnalyzedSourceRef,
+    ClaimClassification,
+    CollectionResponse,
     EvidenceItem,
+    FollowUpMessage,
     ProgressEvent,
     ResearchRequest,
     ResearchTaskResponse,
     SourceSummary,
     TaskStatus,
+    TimelineResult,
 )
 from app.services.gemini_client import GeminiClient
 from app.services.storage import ResearchStorage
+
+
+FOLLOWUP_SYSTEM_INSTRUCTION = """You are WebTrace AI answering a user's follow-up question about an already-completed research session.
+STRICT GROUNDING RULES:
+1. Base your response ONLY on the verified evidence items, analysis, and timeline provided from this research session.
+2. Cite supporting facts using their exact `evidence_id` values (e.g., "ev-1") in `cited_evidence_ids`.
+3. Never invent facts, prices, dates, or URLs.
+4. If the follow-up asks for information that is NOT in the verified evidence, say clearly that it was not found in the collected sources and suggest starting a new targeted research query."""
+
+
+class LLMFollowUpOutput(BaseModel):
+    answer: str
+    cited_evidence_ids: list[str] = Field(default_factory=list)
 
 
 class ResearchOrchestrator:
@@ -54,6 +78,10 @@ class ResearchOrchestrator:
         self.planner = ResearchPlanner(self.gemini)
         self.extractor = FactExtractor(self.gemini)
         self.verifier = EvidenceVerifier(self.gemini)
+        self.conflict_analyzer = ConflictAnalyzer(self.gemini)
+        self.knowledge_graph_builder = KnowledgeGraphBuilder(self.gemini)
+        self.source_quality_analyzer = SourceQualityAnalyzer(self.gemini)
+        self.timeline_extractor = TimelineExtractor(self.gemini)
         self.answer_generator = AnswerGenerator(self.gemini)
 
         self._tasks: dict[str, ResearchTaskResponse] = {}
@@ -63,9 +91,15 @@ class ResearchOrchestrator:
     def create_task(self, request: ResearchRequest, user_id: str = "default") -> ResearchTaskResponse:
         now = datetime.now(timezone.utc)
         task_id = uuid.uuid4().hex[:12]
+        valid_collection_id: Optional[str] = None
+        if request.collection_id:
+            if self.storage.get_collection(request.collection_id, user_id=user_id) is not None:
+                valid_collection_id = request.collection_id
+
         task = ResearchTaskResponse(
             task_id=task_id,
             user_id=user_id,
+            collection_id=valid_collection_id,
             question=request.question.strip(),
             urls=[u.strip() for u in request.urls if u.strip()],
             status=TaskStatus.PENDING,
@@ -109,6 +143,130 @@ class ResearchOrchestrator:
             self._tasks.pop(task_id, None)
             self._subscribers.pop(task_id, None)
         return deleted
+
+    def create_collection(self, user_id: str, name: str, description: str = "") -> CollectionResponse:
+        return self.storage.create_collection(
+            collection_id=uuid.uuid4().hex[:12],
+            user_id=user_id,
+            name=name.strip(),
+            description=description.strip(),
+            created_at=datetime.now(timezone.utc),
+        )
+
+    def list_collections(self, user_id: str) -> list[CollectionResponse]:
+        return self.storage.list_collections(user_id=user_id)
+
+    def delete_collection(self, collection_id: str, user_id: str) -> bool:
+        deleted = self.storage.delete_collection(collection_id=collection_id, user_id=user_id)
+        if deleted:
+            for cached in self._tasks.values():
+                if cached.user_id == user_id and cached.collection_id == collection_id:
+                    cached.collection_id = None
+        return deleted
+
+    def assign_task_collection(
+        self,
+        task_id: str,
+        user_id: str,
+        collection_id: Optional[str],
+    ) -> Optional[ResearchTaskResponse]:
+        task = self.get_task(task_id, user_id=user_id)
+        if task is None:
+            return None
+        if collection_id:
+            if self.storage.get_collection(collection_id, user_id=user_id) is None:
+                raise ValueError(f"Collection '{collection_id}' not found.")
+            task.collection_id = collection_id
+        else:
+            task.collection_id = None
+        task.updated_at = datetime.now(timezone.utc)
+        self.storage.save_task(task)
+        return task
+
+    async def answer_followup(
+        self,
+        task_id: str,
+        user_id: str,
+        question: str,
+    ) -> ResearchTaskResponse:
+        task = self.get_task(task_id, user_id=user_id)
+        if task is None:
+            raise LookupError(f"Research task '{task_id}' not found.")
+        if task.status != TaskStatus.COMPLETED:
+            raise ValueError("Follow-up questions can only be asked on completed research tasks.")
+
+        clean_q = question.strip()
+        user_msg = FollowUpMessage(role="user", content=clean_q)
+
+        verified_items = [ev for ev in task.evidence if ev.verified]
+        ev_by_id = {ev.evidence_id: ev for ev in verified_items if ev.evidence_id}
+
+        if not verified_items:
+            reply = FollowUpMessage(
+                role="assistant",
+                content="No verified evidence was collected in this research session to answer follow-up questions. Try starting a new research query.",
+                citations=[],
+            )
+            task.follow_ups.extend([user_msg, reply])
+            task.updated_at = datetime.now(timezone.utc)
+            self.storage.save_task(task)
+            return task
+
+        ev_lines = [
+            f"[{ev.evidence_id or f'ev-{i+1}'}] Source={ev.page_title} ({ev.source_url}) | Fact={ev.fact} | Quote=\"{ev.quote}\""
+            for i, ev in enumerate(verified_items)
+        ]
+        history_lines = [
+            f"{m.role.upper()}: {m.content}" for m in task.follow_ups[-6:]
+        ]
+        timeline_lines = (
+            [f"- {e.date_label}: {e.event}" for e in task.timeline.events]
+            if task.timeline and task.timeline.events
+            else []
+        )
+
+        prompt = (
+            f"Original Research Question: {task.question}\n"
+            f"Original Answer Summary:\n{task.answer or ''}\n\n"
+            "Verified Evidence:\n" + "\n".join(ev_lines) + "\n\n"
+            + ("Timeline Events:\n" + "\n".join(timeline_lines) + "\n\n" if timeline_lines else "")
+            + ("Prior Follow-up Conversation:\n" + "\n".join(history_lines) + "\n\n" if history_lines else "")
+            + f"New Follow-up Question:\n{clean_q}\n\n"
+            "Answer strictly from the Verified Evidence above and cite matching evidence_ids."
+        )
+
+        out = await self.gemini.agenerate_json(
+            prompt=prompt,
+            schema_cls=LLMFollowUpOutput,
+            system_instruction=FOLLOWUP_SYSTEM_INSTRUCTION,
+            temperature=0.1,
+        )
+
+        citations: list[AnalyzedSourceRef] = []
+        seen_eids: set[str] = set()
+        for eid in out.cited_evidence_ids:
+            clean_eid = eid.strip()
+            if clean_eid in ev_by_id and clean_eid not in seen_eids:
+                seen_eids.add(clean_eid)
+                ev = ev_by_id[clean_eid]
+                citations.append(
+                    AnalyzedSourceRef(
+                        source_title=ev.page_title or ev.source_url,
+                        source_url=ev.source_url,
+                        quote=ev.quote,
+                        evidence_id=ev.evidence_id,
+                    )
+                )
+
+        assistant_msg = FollowUpMessage(
+            role="assistant",
+            content=out.answer.strip(),
+            citations=citations,
+        )
+        task.follow_ups.extend([user_msg, assistant_msg])
+        task.updated_at = datetime.now(timezone.utc)
+        self.storage.save_task(task)
+        return task
 
     def _emit_progress(self, task_id: str, step: str, message: str, status: str = "info") -> None:
         task = self._tasks[task_id]
@@ -248,7 +406,15 @@ class ResearchOrchestrator:
 
                     if page.success:
                         visited_pages.append(page)
-                        sources.append(SourceSummary(title=page.title, url=page.final_url, status="visited"))
+                        sources.append(
+                            SourceSummary(
+                                title=page.title,
+                                url=page.final_url,
+                                status="visited",
+                                author=page.author,
+                                published_date=page.published_date,
+                            )
+                        )
                         self._emit_progress(
                             task_id,
                             "browsing",
@@ -322,6 +488,11 @@ class ResearchOrchestrator:
             verified_evidence = self.verifier.verify_quotes(all_evidence, visited_pages)
             verified_evidence, conflicts = await self.verifier.audit_with_gemini(task.question, verified_evidence)
 
+            verified_evidence = [
+                item.model_copy(update={"evidence_id": f"ev-{idx + 1}"})
+                for idx, item in enumerate(verified_evidence)
+            ]
+
             verified_count = sum(1 for item in verified_evidence if item.verified)
             self._emit_progress(
                 task_id,
@@ -330,20 +501,94 @@ class ResearchOrchestrator:
                 status="success" if verified_count > 0 else "warning",
             )
 
-            # 6. Final answer generation
+            # 6. Cross-source contradiction & consensus analysis (verified evidence only)
+            self._emit_progress(
+                task_id,
+                "analyzing",
+                f"Analyzing cross-source agreement and contradictions across {verified_count} verified fact(s)...",
+            )
+            evidence_analysis = await self.conflict_analyzer.analyze(task.question, verified_evidence)
+            summary = evidence_analysis.summary
+            self._emit_progress(
+                task_id,
+                "analyzing",
+                (
+                    f"Evidence analysis complete: {summary.total_claims} claim(s) — "
+                    f"{summary.agreement_count} agreement, {summary.contradiction_count} contradiction, "
+                    f"{summary.unique_count} unique, {summary.uncertain_count} uncertain."
+                )
+                if not evidence_analysis.failed
+                else f"Evidence analysis completed with fallback: {evidence_analysis.analysis_note}",
+                status="warning" if evidence_analysis.failed or summary.contradiction_count > 0 else "success",
+            )
+
+            combined_conflicts = list(conflicts)
+            for claim_item in evidence_analysis.claims:
+                if claim_item.classification == ClaimClassification.CONTRADICTION:
+                    desc = f"{claim_item.claim}: {claim_item.explanation}"
+                    if desc not in combined_conflicts:
+                        combined_conflicts.append(desc)
+
+            # 6b. Research Knowledge Graph, Source Quality & Timeline Extraction
+            self._emit_progress(
+                task_id,
+                "analyzing",
+                "Building Research Knowledge Graph, evaluating source quality, and extracting timeline...",
+            )
+            knowledge_graph = await self.knowledge_graph_builder.build(
+                task.question,
+                verified_evidence,
+                evidence_analysis,
+            )
+            try:
+                source_quality = await self.source_quality_analyzer.evaluate(
+                    question=task.question,
+                    sources=sources,
+                    pages=visited_pages,
+                    evidence=verified_evidence,
+                    evidence_analysis=evidence_analysis,
+                )
+            except Exception:
+                source_quality = []
+
+            try:
+                timeline = await self.timeline_extractor.extract(task.question, verified_evidence)
+            except Exception as exc:
+                timeline = TimelineResult(
+                    events=[],
+                    note=f"Timeline extraction skipped ({type(exc).__name__}).",
+                    failed=True,
+                )
+
+            self._emit_progress(
+                task_id,
+                "analyzing",
+                (
+                    f"Knowledge Graph ({len(knowledge_graph.nodes)} nodes), "
+                    f"Source Quality ({len(source_quality)} sources), "
+                    f"and Timeline ({len(timeline.events)} dated events) ready."
+                ),
+                status="warning" if knowledge_graph.failed or timeline.failed else "success",
+            )
+
+            # 7. Final answer generation
             self._emit_progress(task_id, "answering", "Generating evidence-based answer with citations...")
             answer_md, warnings = await self.answer_generator.generate(
                 question=task.question,
                 evidence=verified_evidence,
                 sources=sources,
-                conflicts=conflicts,
+                conflicts=combined_conflicts,
                 missing_notes=missing_notes,
             )
 
             task.answer = answer_md
             task.unverified_warnings = warnings
-            task.conflicts = conflicts
+            task.conflicts = combined_conflicts
             task.evidence = verified_evidence
+            task.evidence_analysis = evidence_analysis
+            task.knowledge_graph = knowledge_graph
+            task.source_quality = source_quality
+            task.timeline = timeline
             task.sources = sources
             task.status = TaskStatus.COMPLETED
             task.updated_at = datetime.now(timezone.utc)

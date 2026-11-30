@@ -1,22 +1,36 @@
-import { Plus } from "lucide-react";
+import { FolderKanban, Plus } from "lucide-react";
 import AnswerPanel from "../components/AnswerPanel";
 import CurrencyConverterBar from "../components/CurrencyConverterBar";
+import EvidenceAnalysisSection from "../components/EvidenceAnalysisSection";
 import EvidenceSection from "../components/EvidenceSection";
+import FollowUpChat from "../components/FollowUpChat";
 import Footer from "../components/Footer";
+import KnowledgeGraphSection from "../components/KnowledgeGraphSection";
 import ProgressTracker from "../components/ProgressTracker";
 import ResearchForm from "../components/ResearchForm";
+import SourceQualitySection from "../components/SourceQualitySection";
+import TimelineSection from "../components/TimelineSection";
 
 export default function ResearchPage({
   health,
+  collections = [],
+  selectedCollectionFilter = "ALL",
   activeTask,
   isSubmitting,
   submitError,
   onStartResearch,
   onNewResearch,
+  onAssignCollection,
+  onAskFollowUp,
   currency,
 }) {
   const isRunning =
     activeTask?.status === "pending" || activeTask?.status === "running";
+
+  const defaultCol =
+    selectedCollectionFilter !== "ALL" && selectedCollectionFilter !== "UNASSIGNED"
+      ? selectedCollectionFilter
+      : "";
 
   return (
     <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 md:px-10 md:py-8">
@@ -51,20 +65,45 @@ export default function ResearchPage({
           </div>
 
           {activeTask && (
-            <button
-              type="button"
-              onClick={onNewResearch}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Research
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {collections.length > 0 && onAssignCollection && (
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                  <FolderKanban className="h-3.5 w-3.5 text-indigo-500" />
+                  <select
+                    aria-label="Assign task collection"
+                    value={activeTask.collection_id || ""}
+                    onChange={(e) =>
+                      onAssignCollection(activeTask.task_id, e.target.value || null)
+                    }
+                    className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none dark:text-slate-100"
+                  >
+                    <option value="">No collection</option>
+                    {collections.map((c) => (
+                      <option key={c.collection_id} value={c.collection_id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <button
+                type="button"
+                onClick={onNewResearch}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Research
+              </button>
+            </div>
           )}
         </header>
 
         {!activeTask && (
           <ResearchForm
             health={health}
+            collections={collections}
+            defaultCollectionId={defaultCol}
             isSubmitting={isSubmitting}
             isRunning={isRunning}
             submitError={submitError}
@@ -87,6 +126,20 @@ export default function ResearchPage({
           targetCurrency={currency.targetCurrency}
           rates={currency.rates}
         />
+        <FollowUpChat
+          task={activeTask}
+          onAskFollowUp={onAskFollowUp}
+          targetCurrency={currency.targetCurrency}
+          rates={currency.rates}
+        />
+        <EvidenceAnalysisSection
+          task={activeTask}
+          targetCurrency={currency.targetCurrency}
+          rates={currency.rates}
+        />
+        <KnowledgeGraphSection task={activeTask} />
+        <TimelineSection task={activeTask} />
+        <SourceQualitySection task={activeTask} />
         <EvidenceSection
           task={activeTask}
           targetCurrency={currency.targetCurrency}

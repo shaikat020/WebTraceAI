@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { AlertTriangle, Check, Copy, Download, FileText, GitCompareArrows, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, Copy, Download, FileCode2, FileText, GitCompareArrows, Printer, ShieldCheck } from "lucide-react";
+import { buildAuditReportHtml, buildAuditReportMarkdown } from "../utils/exportReport";
 import PriceAnnotatedText from "./PriceAnnotatedText";
 
 function renderInline(text, targetCurrency, rates) {
@@ -193,53 +194,8 @@ export default function AnswerPanel({ task, targetCurrency, rates }) {
   };
 
   const handleExportReport = () => {
-    const lines = [
-      `# WebTrace AI — Evidence-Verified Research Report`,
-      ``,
-      `- **Task ID:** ${task.task_id}`,
-      `- **Question:** ${task.question}`,
-      `- **Verification Score:** ${trustScore}% (${verifiedCount}/${totalEvidence} quotes verified verbatim)`,
-      `- **Generated:** ${new Date(task.updated_at).toISOString()}`,
-      ``,
-      `## Answer`,
-      ``,
-      task.answer,
-      ``,
-    ];
-
-    if (task.conflicts?.length) {
-      lines.push(`## Detected Source Conflicts`, ``);
-      task.conflicts.forEach((c) => lines.push(`- ${c}`));
-      lines.push(``);
-    }
-
-    if (task.unverified_warnings?.length) {
-      lines.push(`## Verification Warnings`, ``);
-      task.unverified_warnings.forEach((w) => lines.push(`- ${w}`));
-      lines.push(``);
-    }
-
-    if (task.evidence?.length) {
-      lines.push(`## Supporting Evidence & Quotations`, ``);
-      task.evidence.forEach((ev, idx) => {
-        lines.push(
-          `### ${idx + 1}. ${ev.fact} (${ev.verified ? "Verified" : "Unverified"})`,
-          `> "${ev.quote}"`,
-          `- **Source:** [${ev.page_title || ev.source_url}](${ev.source_url})`,
-          `- **Note:** ${ev.verification_note}`,
-          ``
-        );
-      });
-    }
-
-    if (task.sources?.length) {
-      lines.push(`## Inspected Sources`, ``);
-      task.sources.forEach((s) => {
-        lines.push(`- [${s.title || s.url}](${s.url}) — \`${s.status}\`${s.error ? ` (${s.error})` : ""}`);
-      });
-    }
-
-    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const markdown = buildAuditReportMarkdown(task);
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -248,6 +204,28 @@ export default function AnswerPanel({ task, targetCurrency, rates }) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportHtml = () => {
+    const html = buildAuditReportHtml(task, false);
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `webtrace-report-${task.task_id}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = () => {
+    const html = buildAuditReportHtml(task, true);
+    const printWin = window.open("", "_blank");
+    if (!printWin) return;
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
   };
 
   return (
@@ -299,7 +277,23 @@ export default function AnswerPanel({ task, targetCurrency, rates }) {
             className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
           >
             <Download className="h-3.5 w-3.5" />
-            Export .md
+            .md
+          </button>
+          <button
+            type="button"
+            onClick={handleExportHtml}
+            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+          >
+            <FileCode2 className="h-3.5 w-3.5" />
+            .html
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            PDF
           </button>
         </div>
       </div>

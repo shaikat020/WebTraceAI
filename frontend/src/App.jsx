@@ -30,6 +30,9 @@ export default function App() {
     health,
     healthError,
     history,
+    collections,
+    selectedCollectionFilter,
+    setSelectedCollectionFilter,
     activeTask,
     isSubmitting,
     submitError,
@@ -37,6 +40,10 @@ export default function App() {
     selectTask,
     startNewResearch,
     removeTask,
+    addCollection,
+    removeCollection,
+    moveTaskToCollection,
+    askFollowUp,
   } = useResearch(auth.user?.user_id || "");
 
   const navigate = useCallback((nextPage) => {
@@ -130,6 +137,11 @@ export default function App() {
             health={health}
             healthError={healthError}
             history={history}
+            collections={collections}
+            selectedCollectionFilter={selectedCollectionFilter}
+            onSelectCollectionFilter={setSelectedCollectionFilter}
+            onCreateCollection={addCollection}
+            onDeleteCollection={removeCollection}
             activeTaskId={activeTask?.task_id}
             onNewResearch={startNewResearch}
             onSelectTask={selectTask}
@@ -150,6 +162,11 @@ export default function App() {
                 health={health}
                 healthError={healthError}
                 history={history}
+                collections={collections}
+                selectedCollectionFilter={selectedCollectionFilter}
+                onSelectCollectionFilter={setSelectedCollectionFilter}
+                onCreateCollection={addCollection}
+                onDeleteCollection={removeCollection}
                 activeTaskId={activeTask?.task_id}
                 onNewResearch={startNewResearch}
                 onSelectTask={selectTask}
@@ -163,11 +180,15 @@ export default function App() {
 
         <ResearchPage
           health={health}
+          collections={collections}
+          selectedCollectionFilter={selectedCollectionFilter}
           activeTask={activeTask}
           isSubmitting={isSubmitting}
           submitError={submitError}
           onStartResearch={launchResearch}
           onNewResearch={startNewResearch}
+          onAssignCollection={moveTaskToCollection}
+          onAskFollowUp={askFollowUp}
           currency={currency}
         />
       </div>

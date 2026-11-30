@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  assignTaskCollection,
+  createCollection,
+  deleteCollection,
   deleteResearchTask,
   getHealth,
   getResearchEventsUrl,
   getResearchTask,
+  listCollections,
   listResearchHistory,
+  sendFollowUp,
   startResearch,
 } from "../services/api";
 
@@ -12,6 +17,8 @@ export function useResearch(userId) {
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState("");
   const [history, setHistory] = useState([]);
+  const [collections, setCollections] = useState([]);
+  const [selectedCollectionFilter, setSelectedCollectionFilter] = useState("ALL");
   const [activeTask, setActiveTask] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -41,20 +48,27 @@ export function useResearch(userId) {
 
     if (!userId) {
       setHistory([]);
+      setCollections([]);
       return;
     }
 
     try {
-      const historyData = await listResearchHistory(25);
+      const [historyData, collectionsData] = await Promise.all([
+        listResearchHistory(25),
+        listCollections(),
+      ]);
       setHistory(historyData);
+      setCollections(collectionsData);
     } catch {
       setHistory([]);
+      setCollections([]);
     }
   }, [userId]);
 
   useEffect(() => {
     stopLiveUpdates();
     setActiveTask(null);
+    setSelectedCollectionFilter("ALL");
     setSubmitError("");
     refreshHealthAndHistory();
     return () => stopLiveUpdates();
@@ -132,7 +146,7 @@ export function useResearch(userId) {
   );
 
   const launchResearch = useCallback(
-    async ({ question, urls, maxPages }) => {
+    async ({ question, urls, maxPages, collectionId }) => {
       setIsSubmitting(true);
       setSubmitError("");
       try {
@@ -140,6 +154,7 @@ export function useResearch(userId) {
           question,
           urls,
           max_pages: maxPages || null,
+          collection_id: collectionId || null,
         });
         setActiveTask(task);
         setHistory((prev) => [task, ...prev.filter((t) => t.task_id !== task.task_id)]);
@@ -199,10 +214,45 @@ export function useResearch(userId) {
     [stopLiveUpdates]
   );
 
+  const addCollection = useCallback(async (name, description = "") => {
+    const created = await createCollection({ name, description });
+    setCollections((prev) => [created, ...prev]);
+    return created;
+  }, []);
+
+  const removeCollection = useCallback(async (collectionId) => {
+    await deleteCollection(collectionId);
+    setCollections((prev) => prev.filter((c) => c.collection_id !== collectionId));
+    setHistory((prev) =>
+      prev.map((t) => (t.collection_id === collectionId ? { ...t, collection_id: null } : t))
+    );
+    setActiveTask((prev) =>
+      prev?.collection_id === collectionId ? { ...prev, collection_id: null } : prev
+    );
+    setSelectedCollectionFilter((prev) => (prev === collectionId ? "ALL" : prev));
+  }, []);
+
+  const moveTaskToCollection = useCallback(async (taskId, collectionId) => {
+    const updated = await assignTaskCollection(taskId, collectionId);
+    setActiveTask((prev) => (prev?.task_id === taskId ? updated : prev));
+    setHistory((prev) => prev.map((t) => (t.task_id === taskId ? updated : t)));
+    return updated;
+  }, []);
+
+  const askFollowUp = useCallback(async (taskId, question) => {
+    const updated = await sendFollowUp(taskId, question);
+    setActiveTask(updated);
+    setHistory((prev) => prev.map((t) => (t.task_id === taskId ? updated : t)));
+    return updated;
+  }, []);
+
   return {
     health,
     healthError,
     history,
+    collections,
+    selectedCollectionFilter,
+    setSelectedCollectionFilter,
     activeTask,
     isSubmitting,
     submitError,
@@ -210,6 +260,10 @@ export function useResearch(userId) {
     selectTask,
     startNewResearch,
     removeTask,
+    addCollection,
+    removeCollection,
+    moveTaskToCollection,
+    askFollowUp,
     refreshHealthAndHistory,
   };
 }

@@ -67,6 +67,34 @@ export async function deleteResearchTask(taskId) {
   await apiClient.delete(`/api/research/${taskId}`);
 }
 
+export async function listCollections() {
+  const { data } = await apiClient.get("/api/collections");
+  return data;
+}
+
+export async function createCollection(payload) {
+  const { data } = await apiClient.post("/api/collections", payload);
+  return data;
+}
+
+export async function deleteCollection(collectionId) {
+  await apiClient.delete(`/api/collections/${collectionId}`);
+}
+
+export async function assignTaskCollection(taskId, collectionId) {
+  const { data } = await apiClient.patch(`/api/research/${taskId}/collection`, {
+    collection_id: collectionId || null,
+  });
+  return data;
+}
+
+export async function sendFollowUp(taskId, question) {
+  const { data } = await apiClient.post(`/api/research/${taskId}/follow-up`, {
+    question,
+  });
+  return data;
+}
+
 export async function getCurrencyRates(base = "USD") {
   const { data } = await apiClient.get("/api/currency/rates", { params: { base } });
   return data;

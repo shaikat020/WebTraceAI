@@ -14,6 +14,7 @@ const PIPELINE_STAGES = [
   { key: "search", label: "Discover" },
   { key: "browsing", label: "Browse" },
   { key: "verifying", label: "Verify" },
+  { key: "analyzing", label: "Analyze" },
   { key: "answering", label: "Answer" },
 ];
 
@@ -22,7 +23,8 @@ function getStageIndex(progress) {
   for (const item of progress) {
     const step = item.step;
     if (step === "completed") return PIPELINE_STAGES.length;
-    if (step === "answering") maxIdx = Math.max(maxIdx, 4);
+    if (step === "answering") maxIdx = Math.max(maxIdx, 5);
+    else if (step === "analyzing") maxIdx = Math.max(maxIdx, 4);
     else if (step === "extracting" || step === "verifying") maxIdx = Math.max(maxIdx, 3);
     else if (step === "browsing") maxIdx = Math.max(maxIdx, 2);
     else if (step === "search" || step === "urls") maxIdx = Math.max(maxIdx, 1);
@@ -104,7 +106,7 @@ export default function ProgressTracker({ task }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-5 gap-2">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {PIPELINE_STAGES.map((stage, idx) => {
           const done = isCompleted || idx < activeStageIdx;
           const current = isRunning && idx === activeStageIdx;
