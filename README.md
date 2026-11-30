@@ -1,186 +1,225 @@
 <p align="center">
-  <img src="frontend/public/banner.jpg" alt="WebTrace AI Banner" width="760" />
+  <img src="frontend/public/banner.jpg" alt="WebTrace AI — Intelligent Web Information Retrieval Agent" width="760" />
 </p>
 
-# WebTrace AI — Intelligent Web Information Retrieval Agent
+<h1 align="center">WebTrace AI</h1>
 
-Built by **Team TASync** for **AMD AI League – Match 4: Intelligent Web Information Retrieval**.
+<p align="center">
+  <strong>Evidence-Verified Intelligent Web Information Retrieval Agent</strong><br />
+  Built by <strong>Team TASync</strong> for <strong>AMD AI League – Match 4: Intelligent Web Information Retrieval</strong>
+</p>
 
-**Live App:** [https://web-trace-ai.vercel.app/](https://web-trace-ai.vercel.app/)
-
-> **Cold-Start Note:** The hosted backend runs on Render's Free tier with PostgreSQL and headless Playwright Chromium. If the Home Page shows `Backend: Connecting...`, wait ~30–40 seconds for the backend container to wake up until it switches to `Backend: Connected · AI Engine: Ready`.
-
-WebTrace AI accepts natural-language research questions, plans what facts to collect, discovers sources via a modular web search provider (or user-supplied URLs), navigates real webpages with **Playwright (Chromium)** (plus a lightweight `httpx` HTML fallback), extracts facts and verbatim quotes using **Google Gemini**, verifies every quotation word-for-word against the fetched webpage text, runs multi-source analysis, and presents an evidence-grounded answer with interactive inspection and export tools.
-
----
-
-## Key Capabilities
-
-- **Evidence-Verified Web Retrieval:** Real Playwright Chromium browsing (with low-RAM container optimization & `httpx` fallback), modular DuckDuckGo + Wikipedia search fallback, prompt-injection-isolated extraction, verbatim quote matching, and Trust Score calculation.
-- **In-Page Quote Trace (`Trace in Page`):** Highlights verified quotations directly inside the fetched webpage context.
-- **Contradiction & Consensus Detector:** Classifies claims across verified sources into **Agreement**, **Contradiction**, **Unique Evidence**, or **Uncertain** without distorting the verification Trust Score.
-- **Research Knowledge Graph:** Interactive SVG graph linking Sources, Facts, Claims, Organizations, People, and Dates with type filtering, zoom, and a Node Inspector showing linked quotes.
-- **Source Quality Analysis:** Evaluates each browsed source by quality tier (`High Quality`, `Moderate`, `Limited`), primary-source status, author/date metadata, corroboration, and conflicts.
-- **Chronological Timeline Extraction:** Extracts explicitly dated events from verified evidence into an ordered timeline.
-- **Research Collections & Per-User History:** Multi-user auth with isolated SQLite / PostgreSQL persistence and project collections for organizing research tasks.
-- **Follow-Up Research Chat:** Grounded conversational Q&A strictly scoped to the verified evidence collected in the completed task.
-- **166-Currency Price Overlay:** Live exchange-rate conversion across 166 currencies overlayed on answers, evidence, and follow-up replies.
-- **Audit Report Export (`.md`, `.html`, `PDF`):** One-click export including the answer, Evidence Analysis, Knowledge Graph summary, Timeline, Source Quality, and Citations.
-- **Resilient Status & Rate-Limit Protection:** Shared live `Backend` / `AI Engine` health indicator with graceful maintenance mode on the frontend, plus sliding-window RPM pacing and `429` retry/backoff in `gemini_client.py`.
+<p align="center">
+  <a href="https://web-trace-ai.vercel.app/"><img src="https://img.shields.io/badge/Live%20Demo-web--trace--ai.vercel.app-4F46E5?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
+  <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/React%20%2B%20Vite-Tailwind%20CSS-38BDF8?style=for-the-badge&logo=react&logoColor=white" alt="React + Vite" />
+  <img src="https://img.shields.io/badge/Playwright-Chromium-2EAD33?style=for-the-badge&logo=playwright&logoColor=white" alt="Playwright" />
+  <img src="https://img.shields.io/badge/Tests-38%20Backend%20%7C%20Build%20Green-10B981?style=for-the-badge" alt="Tests Passing" />
+</p>
 
 ---
 
-## Architecture Overview
+## Live Application
+
+- **Live Web App:** **[https://web-trace-ai.vercel.app/](https://web-trace-ai.vercel.app/)**
+- **Repository:** **[https://github.com/shaikat020/WebTraceAI](https://github.com/shaikat020/WebTraceAI)**
+
+> **Live Status Indicator:** The Home Page displays a live `Backend` & `AI Engine` status badge (`Backend: Connected · AI Engine: Ready` when active, or `Connecting...` / `Under Maintenance` while waking up).
+
+---
+
+## Problem & Motivation
+
+Standard LLM search wrappers often suffer from three failure modes when retrieving live web information:
+1. **Hallucinated Values & Citations:** Guessing prices, dates, or specs from pre-training memory or citing unreachable links.
+2. **Shallow Link Dumps:** Returning a pile of generic links instead of extracting the exact requested answer.
+3. **Blind Aggregation:** Failing to detect when different sources contradict each other, disagree across time periods, or lack verification.
+
+**WebTrace AI** solves this with a fail-closed, verification-first pipeline: every claim is extracted from live fetched webpages, verified word-for-word against source text, cross-checked for consensus or contradiction, and presented with clickable in-page proof.
+
+---
+
+## Key Features
+
+| Capability | What It Does |
+|---|---|
+| **Live Web Navigation** | Uses **Playwright Chromium** (with low-memory optimization and automatic `httpx` HTML fallback) plus modular DuckDuckGo & Wikipedia search discovery and SSRF URL safety checks. |
+| **Verbatim Quote Verification & Trust Score** | Confirms every extracted quotation word-for-word against the fetched webpage text before computing a transparent verification **Trust Score**. |
+| **In-Page Quote Trace (`Trace in Page`)** | Opens a modal highlighting the exact verified quotation inside its original webpage paragraph context. |
+| **Contradiction & Consensus Detector** | Compares verified claims across sources and classifies them into **Agreement**, **Contradiction**, **Unique Evidence**, or **Uncertain** without distorting the verification Trust Score. |
+| **Research Knowledge Graph** | Interactive SVG graph connecting **Sources**, **Facts**, **Claims**, **Organizations**, **People**, and **Dates** with type filters, zoom controls, and a clickable Node Inspector. |
+| **Source Quality Analysis** | Evaluates visited sources on quality tier (`High Quality`, `Moderate`, `Limited`), primary-source status, author/publication metadata, corroboration, and conflicts. |
+| **Chronological Timeline Extraction** | Builds an ordered timeline strictly from explicitly dated events found in verified quotations. |
+| **Follow-Up Research Chat** | Lets users ask follow-up questions strictly scoped to the verified evidence already gathered in the completed session. |
+| **Research Collections & Per-User Isolation** | Multi-user PBKDF2-SHA256 + HMAC authentication with private per-user history and project Collections. |
+| **166-Currency Price Overlay** | Detects prices across answers, evidence, and follow-up replies and overlays live local currency equivalents across 166 currencies. |
+| **Audit Report Export (`.md`, `.html`, `PDF`)** | One-click downloadable reports containing the verified answer, Evidence Analysis, Knowledge Graph summary, Timeline, Source Quality, and Citations. |
+| **Production Resilience** | Sliding-window Gemini RPM pacing with `429` retry/fallback, graceful frontend maintenance-mode guards, and dual SQLite / PostgreSQL persistence. |
+
+---
+
+## 6-Stage Verification Pipeline
 
 ```text
-User Question (+ Optional URLs & Collection)
+User Question (+ Optional Target URLs & Collection)
    │
    ▼
-[1. Plan]       backend/app/agent/planner.py            (Gemini identifies target facts & search queries)
+[1. Plan]       backend/app/agent/planner.py            → Breaks request into target facts & search queries
    │
    ▼
-[2. Discover]   backend/app/agent/search.py             (Modular SearchProvider: DuckDuckGo + Wikipedia fallback)
+[2. Discover]   backend/app/agent/search.py             → Modular search (DuckDuckGo + Wikipedia fallback) & URL validation
    │
    ▼
-[3. Browse]     backend/app/agent/browser.py            (Playwright Chromium + httpx fallback + BeautifulSoup4 + SSRF checks)
+[3. Browse]     backend/app/agent/browser.py            → Playwright Chromium + httpx fallback + metadata & link extraction
    │
    ▼
-[4. Verify]     backend/app/agent/extractor.py          (Gemini extracts facts + quotes; webpage text isolated as untrusted)
-                backend/app/agent/verifier.py           (Verbatim quote check against page text + conflict audit)
+[4. Verify]     backend/app/agent/extractor.py          → Prompt-injection-isolated fact & quote extraction
+                backend/app/agent/verifier.py           → Exact verbatim quote matching against source text
    │
    ▼
-[5. Analyze]    backend/app/agent/conflict_analyzer.py  (Contradiction & Consensus classification)
-                backend/app/agent/knowledge_graph.py    (Sources, facts, claims, orgs, people, dates graph)
-                backend/app/agent/source_quality.py     (Authorship, date, primary-source & corroboration tiering)
-                backend/app/agent/timeline_extractor.py (Chronological event extraction from dated verified quotes)
+[5. Analyze]    backend/app/agent/conflict_analyzer.py  → Contradiction & Consensus classification
+                backend/app/agent/knowledge_graph.py    → Entity & claim relationship graph
+                backend/app/agent/source_quality.py     → Authorship, recency & corroboration scoring
+                backend/app/agent/timeline_extractor.py → Chronological timeline of dated facts
    │
    ▼
-[6. Answer]     backend/app/agent/answer_generator.py   (Markdown answer grounded strictly in verified evidence)
+[6. Answer]     backend/app/agent/answer_generator.py   → Direct, citation-backed answer (refuses if unverified)
    │
    ▼
-[Orchestrator]  backend/app/services/orchestrator.py    (FastAPI + SSE live progress + SQLite/PostgreSQL + follow-up Q&A)
-   │
-   ▼
-[Dashboard UI]  frontend/src/                           (React + Vite + Tailwind CSS + Lucide + Axios)
+[Orchestrator]  backend/app/services/orchestrator.py    → FastAPI SSE streaming, polling fallback, PostgreSQL/SQLite & Follow-up Chat
 ```
-
-### Key Backend Modules (`backend/app/`)
-- `config.py` — Loads `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, RPM/retry limits (`GEMINI_RPM_LIMIT`, `GEMINI_RATE_LIMIT_RETRIES`, `GEMINI_RATE_LIMIT_BACKOFF_SECONDS`), page/navigation limits, CORS origins, `DATABASE_PATH`, and optional PostgreSQL `DATABASE_URL`.
-- `schemas/research.py` — Pydantic models for tasks, collections, evidence, conflict analysis, knowledge graph, source quality, timeline events, and follow-up messages.
-- `services/gemini_client.py` — Official `google-genai` SDK wrapper with structured JSON schemas, sliding-window RPM limiter, model fallback, and `429` retry/backoff.
-- `services/storage.py` — Dual SQLite (`backend/data/webtrace.db`) / PostgreSQL (`DATABASE_URL` with `psycopg` and Render SSL normalization) store for users, collections, and research tasks.
-- `routes/auth.py` — `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` (PBKDF2-SHA256 passwords + signed HMAC bearer tokens).
-- `routes/research.py` — User-scoped endpoints:
-  - `GET /api/collections`, `POST /api/collections`, `DELETE /api/collections/{collection_id}`
-  - `POST /api/research`, `GET /api/research`, `GET /api/research/{task_id}`, `DELETE /api/research/{task_id}`
-  - `PATCH /api/research/{task_id}/collection`
-  - `POST /api/research/{task_id}/follow-up`
-  - `GET /api/research/{task_id}/events` (SSE stream + polling fallback)
-- `routes/health.py` & `routes/currency.py` — `GET /api/health`, `GET /api/currency/rates`, and `GET /api/currency/convert`.
-
-### Key Frontend Modules (`frontend/src/`)
-- `pages/` — `HomePage.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`, `ResearchPage.jsx` (with `ResultsErrorBoundary`).
-- `components/` — `BackendStatusCard.jsx`, `Sidebar.jsx`, `ResearchForm.jsx`, `ProgressTracker.jsx`, `AnswerPanel.jsx`, `FollowUpChat.jsx`, `EvidenceAnalysisSection.jsx`, `KnowledgeGraphSection.jsx`, `TimelineSection.jsx`, `SourceQualitySection.jsx`, `EvidenceSection.jsx`, `CurrencyConverterBar.jsx`, `Navbars.jsx`, `Footer.jsx`.
-- `hooks/` — `useAuth.js`, `useResearch.js`, `useCurrency.js`, `useTheme.js`.
-- `utils/exportReport.js` — Generates formatted Markdown (`.md`), standalone HTML (`.html`), and print-ready PDF audit reports.
 
 ---
 
-## Windows PowerShell Setup & Run Guide
+## Tech Stack
 
-### 1. Backend Setup
+- **Backend:** Python 3.12, FastAPI, Uvicorn, Pydantic v2, Playwright (Chromium), BeautifulSoup4, `httpx`, `google-genai`, `psycopg[binary]` (PostgreSQL) & `sqlite3`
+- **Frontend:** React 18, Vite, Tailwind CSS, Lucide React, Axios, EventSource (SSE)
+- **Deployment:** Vercel (Frontend), Render Docker Web Service + Render Managed PostgreSQL (Backend)
 
-Open PowerShell in `f:\WebTraceAI`:
+---
 
-```powershell
-cd f:\WebTraceAI\backend
+## Quick Guide for Judges (Testing the Live App)
 
-# Create & activate virtual environment (if not already created)
+1. Open **[https://web-trace-ai.vercel.app/](https://web-trace-ai.vercel.app/)** and confirm the status badge shows **`Backend: Connected · AI Engine: Ready`**.
+2. Click **Create Free Account** (or **Sign In**) to enter your private dashboard.
+3. Optional: Create a project folder under **Collections** (`+ New`) in the sidebar.
+4. Click a starter prompt such as **Cloud Platform Pricing** (or enter any natural-language question + optional URLs) and click **Start Research**.
+5. Watch the live 6-stage progress tracker (`Plan → Discover → Browse → Verify → Analyze → Answer`), then inspect:
+   - **Verified Research Answer** + **Trust Score** + **`.md` / `.html` / `PDF`** exports
+   - **Follow-Up Research Chat**
+   - **Evidence Analysis (Contradiction & Consensus)**
+   - **Research Knowledge Graph** (click any node to inspect linked verified quotes)
+   - **Chronological Timeline** & **Source Quality Analysis**
+   - **Supporting Evidence & Quotations** → click **`Trace in Page`** on any card
+
+---
+
+## Project Structure
+
+```text
+WebTraceAI/
+├── backend/
+│   ├── app/
+│   │   ├── agent/          # planner, search, browser, extractor, verifier, conflict_analyzer,
+│   │   │                   # knowledge_graph, source_quality, timeline_extractor, answer_generator
+│   │   ├── routes/         # auth, health, research, currency
+│   │   ├── schemas/        # Pydantic request/response contracts
+│   │   ├── services/       # orchestrator, gemini_client, storage (SQLite/PostgreSQL), auth, currency
+│   │   ├── config.py       # Settings & env configuration
+│   │   └── main.py         # FastAPI app & lifespan initialization
+│   ├── tests/              # 38 automated unit & API integration tests + live verification scripts
+│   ├── Dockerfile          # Production Docker image (Python 3.12 + Playwright Chromium)
+│   ├── requirements.txt
+│   └── .env.example
+├── frontend/
+│   ├── public/             # logo.png, favicon.png, banner.jpg, tasync.png
+│   ├── src/
+│   │   ├── components/     # Dashboard UI, Graph, Timeline, Evidence, Status, Currency & Navbars
+│   │   ├── hooks/          # useAuth, useResearch, useCurrency, useTheme
+│   │   ├── pages/          # HomePage, LoginPage, RegisterPage, ResearchPage
+│   │   ├── services/       # Axios API client & SSE URL helpers
+│   │   └── utils/          # exportReport.js (.md / .html / PDF), currencyFormat.js
+│   └── tests/              # Export utility tests
+└── README.md
+```
+
+---
+
+## API Overview
+
+| Method & Endpoint | Purpose |
+|---|---|
+| `GET` / `HEAD` `/api/health` | Service health & AI readiness status (safe for uptime monitors) |
+| `POST` `/api/auth/register` · `/login` · `GET /me` | User registration, login, and session verification |
+| `GET` / `POST` `/api/collections`, `DELETE /api/collections/{id}` | Manage per-user research collections |
+| `POST` / `GET` `/api/research`, `GET` / `DELETE /api/research/{id}` | Create, list, fetch, and delete user research tasks |
+| `PATCH` `/api/research/{id}/collection` | Assign or unassign a task's collection |
+| `POST` `/api/research/{id}/follow-up` | Ask grounded follow-up questions on a completed task |
+| `GET` `/api/research/{id}/events` | Real-time SSE progress stream (with polling fallback) |
+| `GET` `/api/currency/rates` · `/api/currency/convert` | Live 166-currency exchange rates |
+
+---
+
+## Local Setup & Verification
+
+### 1. Backend
+
+```bash
+cd backend
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-
-# Install Python dependencies
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# Install Playwright Chromium browser
-.\.venv\Scripts\python.exe -m playwright install chromium
-
-# Create your .env file and add your Gemini API key
-Copy-Item .env.example .env
-notepad .env
 ```
 
-In `backend\.env`, replace `your_gemini_api_key_here` with your real Google Gemini API key. Leave `DATABASE_URL` blank locally to use SQLite (`data/webtrace.db`). Never commit `.env` or expose it to the frontend.
+Activate the virtual environment (`source .venv/bin/activate` on Linux/macOS, or `.\.venv\Scripts\Activate.ps1` on Windows PowerShell), then install dependencies and Playwright Chromium:
 
-### 2. Run Automated Tests
-
-```powershell
-# Backend unit & API integration tests (37 tests)
-cd f:\WebTraceAI\backend
-.\.venv\Scripts\python.exe -m pytest -v
-
-# Frontend export tests & production build check
-cd f:\WebTraceAI\frontend
-node --test tests/exportReport.test.mjs
-npm run build
+```bash
+pip install -r requirements.txt
+python -m playwright install chromium
+cp .env.example .env
 ```
 
-Optional live verification scripts (require a valid `GEMINI_API_KEY` and internet access):
+Set `GEMINI_API_KEY` in `backend/.env` (leave `DATABASE_URL` empty locally to use SQLite at `backend/data/webtrace.db`). Start the backend:
 
-```powershell
-cd f:\WebTraceAI\backend
-.\.venv\Scripts\python.exe tests\verify_gemini.py
-.\.venv\Scripts\python.exe tests\verify_e2e_live.py
+```bash
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### 3. Run the Backend Server
+### 2. Frontend
 
-```powershell
-cd f:\WebTraceAI\backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-Verify health check at `http://127.0.0.1:8000/api/health`.
-
----
-
-### 4. Frontend Setup (Requires Node.js LTS)
-
-If Node.js is not installed yet on Windows, install it with `winget` (then open a new PowerShell window so `node` and `npm` are on `PATH`):
-
-```powershell
-winget install OpenJS.NodeJS.LTS
-```
-
-Then install packages and start the Vite dev server:
-
-```powershell
-cd f:\WebTraceAI\frontend
+```bash
+cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173` in your browser. Vite proxies `/api/*` automatically to `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:5173`. Vite automatically proxies `/api/*` requests to `http://127.0.0.1:8000`.
+
+### 3. Automated Tests & Build
+
+```bash
+# Backend suite (38 tests)
+cd backend
+python -m pytest -v
+
+# Frontend export tests & production bundle
+cd frontend
+node --test tests/exportReport.test.mjs
+npm run build
+```
 
 ---
 
-## Deployment Architecture (Vercel + Render + PostgreSQL)
+## Deployment Notes (Vercel + Render + PostgreSQL)
 
-- **Frontend (Vercel — [https://web-trace-ai.vercel.app/](https://web-trace-ai.vercel.app/)):**
-  - **Root Directory:** `frontend`
-  - **Build Command:** `npm run build`, **Output Directory:** `dist`
-  - **Environment Variable:** `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`
-- **Backend (Render Docker Web Service + Render Managed PostgreSQL):**
-  - **Runtime:** `Docker` with **Root Directory** = `backend` using [`backend/Dockerfile`](backend/Dockerfile) (installs `libatomic1`, `ca-certificates`, and `playwright install --with-deps chromium` on `python:3.12-slim`).
-  - **Environment Variables:** `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM_LIMIT=12`, `MAX_PAGES_PER_TASK=3`, `AUTH_SECRET_KEY`, `DATABASE_URL` *(Render PostgreSQL Internal Database URL)*, and `CORS_ORIGINS=https://web-trace-ai.vercel.app`.
-  - Free-tier Render containers have 512 MB RAM; `browser.py` aborts heavyweight images/fonts/media, enforces single-process low-memory Chromium flags, and falls back to `httpx` HTML fetching when needed.
+- **Frontend (Vercel):** Root Directory `frontend`, Build Command `npm run build`, Output Directory `dist`, Env Var `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`.
+- **Backend (Render Docker):** Language `Docker`, Root Directory `backend` ([`backend/Dockerfile`](backend/Dockerfile)). Set `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_RPM_LIMIT=12`, `MAX_PAGES_PER_TASK=3`, `AUTH_SECRET_KEY`, `DATABASE_URL` (Render PostgreSQL Internal Database URL), and `CORS_ORIGINS=https://web-trace-ai.vercel.app`.
 
 ---
 
 <p align="center">
-  <img src="frontend/public/logo.png" alt="WebTrace AI Icon" width="44" />
+  <img src="frontend/public/logo.png" alt="WebTrace AI" width="44" />
   <br />
-  <sub>Built by <strong>Team TASync</strong></sub>
+  <sub>Built with care by <strong>Team TASync</strong></sub>
   <br />
   <img src="frontend/public/tasync.png" alt="Team TASync" width="180" />
 </p>
