@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+    gemini_rpm_limit: int = 12
+    gemini_rate_limit_retries: int = 2
+    gemini_rate_limit_backoff_seconds: float = 15.0
 
     max_pages_per_task: int = 5
     max_nav_steps: int = 8

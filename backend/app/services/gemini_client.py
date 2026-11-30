@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import json
 import re
-from typing import Optional, Type, TypeVar
+import threading
+import time
+from typing import Callable, Optional, Type, TypeVar
 
 from google import genai
 from google.genai import types
@@ -13,6 +16,44 @@ from app.config import Settings, get_settings
 
 
 T = TypeVar("T", bound=BaseModel)
+_RATE_LIMITER_REGISTRY_LOCK = threading.Lock()
+_RATE_LIMITERS: dict[str, "_SlidingWindowRateLimiter"] = {}
+
+
+class _SlidingWindowRateLimiter:
+    """Thread-safe 60-second sliding-window RPM limiter for Gemini API calls."""
+
+    def __init__(self, window_seconds: float = 60.0):
+        self.window_seconds = window_seconds
+        self._timestamps: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def acquire(self, max_requests: int) -> None:
+        if max_requests <= 0:
+            return
+        while True:
+            wait_seconds = 0.0
+            with self._lock:
+                now = time.monotonic()
+                cutoff = now - self.window_seconds
+                while self._timestamps and self._timestamps[0] <= cutoff:
+                    self._timestamps.popleft()
+                if len(self._timestamps) < max_requests:
+                    self._timestamps.append(now)
+                    return
+                oldest = self._timestamps[0]
+                wait_seconds = max(0.05, (oldest + self.window_seconds) - now + 0.05)
+            time.sleep(wait_seconds)
+
+
+def _get_rate_limiter(api_key: str) -> _SlidingWindowRateLimiter:
+    normalized = api_key.strip() or "__default__"
+    with _RATE_LIMITER_REGISTRY_LOCK:
+        limiter = _RATE_LIMITERS.get(normalized)
+        if limiter is None:
+            limiter = _SlidingWindowRateLimiter()
+            _RATE_LIMITERS[normalized] = limiter
+        return limiter
 
 
 class GeminiConfigurationError(RuntimeError):
@@ -68,6 +109,14 @@ class GeminiClient:
         return models
 
     @staticmethod
+    def _is_rate_limited(exc: Exception) -> bool:
+        msg = str(exc).upper()
+        return any(
+            token in msg
+            for token in ("429", "RESOURCE_EXHAUSTED", "RATE LIMIT", "TOO MANY REQUESTS")
+        )
+
+    @staticmethod
     def _is_transient_or_unavailable(exc: Exception) -> bool:
         msg = str(exc)
         return any(
@@ -84,6 +133,63 @@ class GeminiClient:
             )
         )
 
+    @staticmethod
+    def _extract_retry_delay_seconds(exc: Exception, default_delay: float) -> float:
+        msg = str(exc)
+        match = re.search(
+            r"(?:retry(?:\s+in|Delay['\"]?\s*:\s*['\"]?))\s*(\d+(?:\.\d+)?)\s*s",
+            msg,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            try:
+                parsed = float(match.group(1))
+                return min(max(parsed + 0.5, 0.1), 65.0)
+            except ValueError:
+                pass
+        return min(max(default_delay, 0.0), 65.0)
+
+    def _acquire_rate_limit_slot(self) -> None:
+        rpm_limit = getattr(self.settings, "gemini_rpm_limit", 0)
+        if rpm_limit > 0:
+            _get_rate_limiter(self.settings.gemini_api_key).acquire(rpm_limit)
+
+    def _generate_with_retry(
+        self,
+        call_fn: Callable[[str], object],
+        error_prefix: str,
+    ) -> object:
+        candidates = self._candidate_models()
+        max_retries = max(0, int(getattr(self.settings, "gemini_rate_limit_retries", 0)))
+        base_backoff = max(0.0, float(getattr(self.settings, "gemini_rate_limit_backoff_seconds", 15.0)))
+        last_exc: Optional[Exception] = None
+
+        for attempt in range(max_retries + 1):
+            round_rate_limited = False
+            for idx, model_name in enumerate(candidates):
+                try:
+                    self._acquire_rate_limit_slot()
+                    response = call_fn(model_name)
+                    self._active_model = model_name
+                    return response
+                except Exception as exc:
+                    last_exc = exc
+                    if self._is_rate_limited(exc):
+                        round_rate_limited = True
+                    if idx + 1 < len(candidates) and self._is_transient_or_unavailable(exc):
+                        continue
+                    if not (round_rate_limited and attempt < max_retries):
+                        raise GeminiAPIError(f"{error_prefix}: {exc}") from exc
+
+            if round_rate_limited and attempt < max_retries and last_exc is not None:
+                delay = self._extract_retry_delay_seconds(last_exc, base_backoff * (attempt + 1))
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            break
+
+        raise GeminiAPIError(f"{error_prefix}: {last_exc}") from last_exc
+
     def generate_text(
         self,
         prompt: str,
@@ -95,26 +201,14 @@ class GeminiClient:
             system_instruction=system_instruction,
             temperature=temperature,
         )
-        candidates = self._candidate_models()
-        last_exc: Optional[Exception] = None
-        response = None
-        for idx, model_name in enumerate(candidates):
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=config,
-                )
-                self._active_model = model_name
-                break
-            except Exception as exc:
-                last_exc = exc
-                if idx + 1 < len(candidates) and self._is_transient_or_unavailable(exc):
-                    continue
-                raise GeminiAPIError(f"Gemini text generation failed: {exc}") from exc
-
-        if response is None:
-            raise GeminiAPIError(f"Gemini text generation failed: {last_exc}") from last_exc
+        response = self._generate_with_retry(
+            lambda model_name: client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=config,
+            ),
+            "Gemini text generation failed",
+        )
 
         text = getattr(response, "text", None)
         if not text or not text.strip():
@@ -135,26 +229,14 @@ class GeminiClient:
             response_mime_type="application/json",
             response_schema=schema_cls,
         )
-        candidates = self._candidate_models()
-        last_exc: Optional[Exception] = None
-        response = None
-        for idx, model_name in enumerate(candidates):
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=config,
-                )
-                self._active_model = model_name
-                break
-            except Exception as exc:
-                last_exc = exc
-                if idx + 1 < len(candidates) and self._is_transient_or_unavailable(exc):
-                    continue
-                raise GeminiAPIError(f"Gemini structured generation failed: {exc}") from exc
-
-        if response is None:
-            raise GeminiAPIError(f"Gemini structured generation failed: {last_exc}") from last_exc
+        response = self._generate_with_retry(
+            lambda model_name: client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=config,
+            ),
+            "Gemini structured generation failed",
+        )
 
         parsed = getattr(response, "parsed", None)
         if isinstance(parsed, schema_cls):

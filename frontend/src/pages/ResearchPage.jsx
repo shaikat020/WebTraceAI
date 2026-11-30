@@ -33,8 +33,8 @@ export default function ResearchPage({
       : "";
 
   return (
-    <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 md:px-10 md:py-8">
-      <div className="mx-auto max-w-4xl space-y-6">
+    <main className="flex flex-1 flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-6 sm:px-6 md:px-10 md:py-8">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
             {!activeTask && (
@@ -145,9 +145,9 @@ export default function ResearchPage({
           targetCurrency={currency.targetCurrency}
           rates={currency.rates}
         />
-
-        <Footer compact />
       </div>
+
+      <Footer />
     </main>
   );
 }
