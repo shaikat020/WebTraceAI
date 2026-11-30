@@ -1,49 +1,79 @@
 # WebTrace AI — Intelligent Web Information Retrieval Agent
 
-Built for **AMD AI League – Match 4: Intelligent Web Information Retrieval**.
+Built by **Team TASync** for **AMD AI League – Match 4: Intelligent Web Information Retrieval**.
 
-WebTrace AI accepts natural-language research questions, plans what facts to collect, discovers sources via a modular web search provider (or uses user-supplied URLs), navigates real webpages with **Playwright (Chromium)**, extracts facts and verbatim quotes using **Google Gemini**, verifies every quotation against the actual webpage text, and presents an evidence-grounded answer with clickable citations.
+WebTrace AI accepts natural-language research questions, plans what facts to collect, discovers sources via a modular web search provider (or user-supplied URLs), navigates real webpages with **Playwright (Chromium)**, extracts facts and verbatim quotes using **Google Gemini**, verifies every quotation word-for-word against the fetched webpage text, runs multi-source analysis, and presents an evidence-grounded answer with interactive inspection and export tools.
+
+---
+
+## Key Capabilities
+
+- **Evidence-Verified Web Retrieval:** Real Playwright Chromium browsing, modular DuckDuckGo + Wikipedia search fallback, prompt-injection-isolated extraction, verbatim quote matching, and Trust Score calculation.
+- **In-Page Quote Trace (`Trace in Page`):** Highlights verified quotations directly inside the fetched webpage context.
+- **Contradiction & Consensus Detector:** Classifies claims across verified sources into **Agreement**, **Contradiction**, **Unique Evidence**, or **Uncertain** without distorting the verification Trust Score.
+- **Research Knowledge Graph:** Interactive SVG graph linking Sources, Facts, Claims, Organizations, People, and Dates with type filtering, zoom, and a Node Inspector showing linked quotes.
+- **Source Quality Analysis:** Evaluates each browsed source by quality tier (`High Quality`, `Moderate`, `Limited`), primary-source status, author/date metadata, corroboration, and conflicts.
+- **Chronological Timeline Extraction:** Extracts explicitly dated events from verified evidence into an ordered timeline.
+- **Research Collections & Per-User History:** Multi-user auth with isolated SQLite history and project collections for organizing research tasks.
+- **Follow-Up Research Chat:** Grounded conversational Q&A strictly scoped to the verified evidence collected in the completed task.
+- **166-Currency Price Overlay:** Live exchange-rate conversion across 166 currencies overlayed on answers, evidence, and follow-up replies.
+- **Audit Report Export (`.md`, `.html`, `PDF`):** One-click export including the answer, Evidence Analysis, Knowledge Graph summary, Timeline, Source Quality, and Citations.
+- **Free-Tier RPM Protection:** Sliding-window RPM rate limiter and automatic `429` retry/backoff + model fallback in `gemini_client.py`.
 
 ---
 
 ## Architecture Overview
 
 ```text
-User Question (+ Optional URLs)
+User Question (+ Optional URLs & Collection)
    │
    ▼
-[1. Planner]           backend/app/agent/planner.py         (Gemini identifies target facts & search queries)
+[1. Plan]       backend/app/agent/planner.py            (Gemini identifies target facts & search queries)
    │
    ▼
-[2. Search / URLs]     backend/app/agent/search.py          (Modular SearchProvider: DuckDuckGo Lite + Wikipedia fallback)
+[2. Discover]   backend/app/agent/search.py             (Modular SearchProvider: DuckDuckGo + Wikipedia fallback)
    │
    ▼
-[3. Browser]           backend/app/agent/browser.py         (Playwright Chromium + BeautifulSoup4 + URL safety checks)
+[3. Browse]     backend/app/agent/browser.py            (Playwright Chromium + BeautifulSoup4 + page metadata + URL safety checks)
    │
    ▼
-[4. Extractor]         backend/app/agent/extractor.py       (Gemini extracts facts + quotes; webpage text isolated as untrusted)
+[4. Verify]     backend/app/agent/extractor.py          (Gemini extracts facts + quotes; webpage text isolated as untrusted)
+                backend/app/agent/verifier.py           (Verbatim quote check against page text + conflict audit)
    │
    ▼
-[5. Verifier]          backend/app/agent/verifier.py        (Verbatim quote check against page text + Gemini conflict audit)
+[5. Analyze]    backend/app/agent/conflict_analyzer.py  (Contradiction & Consensus classification)
+                backend/app/agent/knowledge_graph.py    (Sources, facts, claims, orgs, people, dates graph)
+                backend/app/agent/source_quality.py     (Authorship, date, primary-source & corroboration tiering)
+                backend/app/agent/timeline_extractor.py (Chronological event extraction from dated verified quotes)
    │
    ▼
-[6. Answer Generator]  backend/app/agent/answer_generator.py (Markdown answer grounded strictly in verified evidence)
+[6. Answer]     backend/app/agent/answer_generator.py   (Markdown answer grounded strictly in verified evidence)
    │
    ▼
-[7. Orchestrator/API]  backend/app/services/orchestrator.py  (FastAPI + SSE live progress + SQLite history)
+[Orchestrator]  backend/app/services/orchestrator.py    (FastAPI + SSE live progress + SQLite + follow-up Q&A)
    │
    ▼
-[8. Dashboard UI]      frontend/src/                        (React + Vite + Tailwind CSS + Lucide + Axios)
+[Dashboard UI]  frontend/src/                           (React + Vite + Tailwind CSS + Lucide + Axios)
 ```
 
 ### Key Backend Modules (`backend/app/`)
-- `config.py` — Loads `GEMINI_API_KEY`, `GEMINI_MODEL`, page/navigation limits, CORS origins, and SQLite path from `backend/.env`.
-- `schemas/research.py` — Pydantic request/response schemas (`ResearchRequest`, `EvidenceItem`, `SourceSummary`, `ProgressEvent`, `ResearchTaskResponse`).
-- `services/gemini_client.py` — Official `google-genai` SDK wrapper with structured JSON schema support.
-- `services/storage.py` — SQLite persistence (`backend/data/webtrace.db`) for research history.
+- `config.py` — Loads `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, RPM/retry limits (`GEMINI_RPM_LIMIT`, `GEMINI_RATE_LIMIT_RETRIES`, `GEMINI_RATE_LIMIT_BACKOFF_SECONDS`), page/navigation limits, CORS origins, and SQLite path from `backend/.env`.
+- `schemas/research.py` — Pydantic models for tasks, collections, evidence, conflict analysis, knowledge graph, source quality, timeline events, and follow-up messages.
+- `services/gemini_client.py` — Official `google-genai` SDK wrapper with structured JSON schemas, sliding-window RPM limiter, model fallback, and `429` retry/backoff.
+- `services/storage.py` — SQLite persistence (`backend/data/webtrace.db`) for users, collections, and research tasks.
 - `routes/auth.py` — `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` (PBKDF2-SHA256 passwords + signed HMAC bearer tokens).
-- `routes/health.py` & `routes/research.py` — `GET /api/health`, plus user-scoped `POST /api/research`, `GET /api/research`, `GET /api/research/{task_id}`, `DELETE /api/research/{task_id}`, and `GET /api/research/{task_id}/events` (SSE).
-- `routes/currency.py` — `GET /api/currency/rates` & `GET /api/currency/convert` (166 world currencies via ExchangeRate-API).
+- `routes/research.py` — User-scoped endpoints:
+  - `GET /api/collections`, `POST /api/collections`, `DELETE /api/collections/{collection_id}`
+  - `POST /api/research`, `GET /api/research`, `GET /api/research/{task_id}`, `DELETE /api/research/{task_id}`
+  - `PATCH /api/research/{task_id}/collection`
+  - `POST /api/research/{task_id}/follow-up`
+  - `GET /api/research/{task_id}/events` (SSE stream + polling fallback)
+- `routes/health.py` & `routes/currency.py` — `GET /api/health`, `GET /api/currency/rates`, and `GET /api/currency/convert`.
+
+### Key Frontend Modules (`frontend/src/`)
+- `pages/` — `HomePage.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`, `ResearchPage.jsx`.
+- `components/` — `Sidebar.jsx`, `ResearchForm.jsx`, `ProgressTracker.jsx`, `AnswerPanel.jsx`, `FollowUpChat.jsx`, `EvidenceAnalysisSection.jsx`, `KnowledgeGraphSection.jsx`, `TimelineSection.jsx`, `SourceQualitySection.jsx`, `EvidenceSection.jsx`, `CurrencyConverterBar.jsx`, `Navbars.jsx`, `Footer.jsx`.
+- `utils/exportReport.js` — Generates formatted Markdown (`.md`), standalone HTML (`.html`), and print-ready PDF audit reports.
 
 ---
 
@@ -73,18 +103,24 @@ notepad .env
 
 In `backend\.env`, replace `your_gemini_api_key_here` with your real Google Gemini API key. Never commit `.env` or expose it to the frontend.
 
-### 2. Test Backend Stages
+### 2. Run Automated Tests
+
+```powershell
+# Backend unit & API integration tests
+cd f:\WebTraceAI\backend
+.\.venv\Scripts\python.exe -m pytest -v
+
+# Frontend export tests & production build check
+cd f:\WebTraceAI\frontend
+node --test tests/exportReport.test.mjs
+npm run build
+```
+
+Optional live verification scripts (require a valid `GEMINI_API_KEY` and internet access):
 
 ```powershell
 cd f:\WebTraceAI\backend
-
-# Run automated backend unit & API workflow tests
-.\.venv\Scripts\python.exe -m pytest -v
-
-# After adding GEMINI_API_KEY to .env, verify live Gemini connectivity:
 .\.venv\Scripts\python.exe tests\verify_gemini.py
-
-# Verify full live research pipeline against Python.org:
 .\.venv\Scripts\python.exe tests\verify_e2e_live.py
 ```
 
@@ -115,7 +151,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser. Vite proxies `/api/*` automatically to `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:5173` in your browser. Vite proxies `/api/*` automatically to `http://127.0.0.1:8000`.
 
 ---
 
