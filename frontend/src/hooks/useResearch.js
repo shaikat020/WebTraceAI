@@ -4,6 +4,7 @@ import {
   createCollection,
   deleteCollection,
   deleteResearchTask,
+  extractApiError,
   getHealth,
   getResearchEventsUrl,
   getResearchTask,
@@ -42,8 +43,10 @@ export function useResearch(userId) {
       const healthData = await getHealth();
       setHealth(healthData);
       setHealthError("");
-    } catch {
-      setHealthError("Cannot reach backend API. Make sure FastAPI is running on port 8000.");
+    } catch (err) {
+      setHealthError(
+        extractApiError(err, "Cannot reach backend API. The server may be waking up.")
+      );
     }
 
     if (!userId) {
@@ -106,14 +109,15 @@ export function useResearch(userId) {
           const progressItem = JSON.parse(event.data);
           setActiveTask((prev) => {
             if (!prev || prev.task_id !== taskId) return prev;
-            const exists = prev.progress.some(
+            const prevProgress = prev.progress || [];
+            const exists = prevProgress.some(
               (p) => p.timestamp === progressItem.timestamp && p.message === progressItem.message
             );
             if (exists) return prev;
             return {
               ...prev,
               status: prev.status === "pending" ? "running" : prev.status,
-              progress: [...prev.progress, progressItem],
+              progress: [...prevProgress, progressItem],
             };
           });
         } catch {
@@ -161,9 +165,7 @@ export function useResearch(userId) {
         subscribeToTask(task.task_id);
         return task;
       } catch (err) {
-        const message =
-          err.response?.data?.detail || err.message || "Failed to start research task.";
-        setSubmitError(message);
+        setSubmitError(extractApiError(err, "Failed to start research task."));
         return null;
       } finally {
         setIsSubmitting(false);

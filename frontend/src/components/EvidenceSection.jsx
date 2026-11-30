@@ -70,11 +70,14 @@ export default function EvidenceSection({ task, targetCurrency, rates }) {
     };
   }, [task?.evidence]);
 
-  if (!task || (task.evidence.length === 0 && task.sources.length === 0)) {
+  const evidenceList = task?.evidence || [];
+  const sourcesList = task?.sources || [];
+
+  if (!task || (evidenceList.length === 0 && sourcesList.length === 0)) {
     return null;
   }
 
-  const filteredEvidence = task.evidence.filter((item) => {
+  const filteredEvidence = evidenceList.filter((item) => {
     if (filter === "verified") return item.verified;
     if (filter === "unverified") return !item.verified;
     return true;
@@ -82,7 +85,7 @@ export default function EvidenceSection({ task, targetCurrency, rates }) {
 
   return (
     <div className="space-y-5">
-      {task.evidence.length > 0 && (
+      {evidenceList.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">

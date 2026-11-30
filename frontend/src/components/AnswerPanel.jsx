@@ -178,10 +178,12 @@ export default function AnswerPanel({ task, targetCurrency, rates }) {
 
   if (!task || !task.answer) return null;
 
-  const totalEvidence = task.evidence.length;
-  const verifiedCount = task.evidence.filter((e) => e.verified).length;
+  const evidenceList = task.evidence || [];
+  const sourcesList = task.sources || [];
+  const totalEvidence = evidenceList.length;
+  const verifiedCount = evidenceList.filter((e) => e.verified).length;
   const trustScore = totalEvidence > 0 ? Math.round((verifiedCount / totalEvidence) * 100) : 0;
-  const visitedCount = task.sources.filter((s) => s.status === "visited").length;
+  const visitedCount = sourcesList.filter((s) => s.status === "visited").length;
 
   const handleCopy = async () => {
     try {

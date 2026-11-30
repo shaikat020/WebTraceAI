@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ExternalLink, Loader2, MessageSquarePlus, Quote, Send } from "lucide-react";
+import { extractApiError } from "../services/api";
 import PriceAnnotatedText from "./PriceAnnotatedText";
 
 export default function FollowUpChat({
@@ -25,7 +26,7 @@ export default function FollowUpChat({
       await onAskFollowUp(task.task_id, question.trim());
       setQuestion("");
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not answer follow-up question.");
+      setError(extractApiError(err, "Could not answer follow-up question."));
     } finally {
       setSending(false);
     }

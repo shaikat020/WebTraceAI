@@ -56,8 +56,9 @@ export default function ProgressTracker({ task }) {
 
   if (!task) return null;
 
+  const progressItems = task.progress || [];
   const isRunning = task.status === "pending" || task.status === "running";
-  const activeStageIdx = getStageIndex(task.progress);
+  const activeStageIdx = getStageIndex(progressItems);
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -99,7 +100,7 @@ export default function ProgressTracker({ task }) {
               </>
             ) : (
               <>
-                Show log ({task.progress.length}) <ChevronDown className="h-3.5 w-3.5" />
+                Show log ({progressItems.length}) <ChevronDown className="h-3.5 w-3.5" />
               </>
             )}
           </button>
@@ -147,7 +148,7 @@ export default function ProgressTracker({ task }) {
 
       {showLogs && (
         <ul className="mt-4 max-h-60 space-y-2 overflow-y-auto pr-1 text-xs">
-          {task.progress.map((item, idx) => (
+          {progressItems.map((item, idx) => (
             <li
               key={`${item.timestamp}-${idx}`}
               className="flex items-start gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60"

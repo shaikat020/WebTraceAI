@@ -21,24 +21,32 @@ export function useCurrency() {
 
   useEffect(() => {
     let active = true;
-    async function load() {
-      setLoadingRates(true);
+    let retryTimer = null;
+
+    async function load(attempt = 0) {
+      if (attempt === 0) setLoadingRates(true);
       try {
         const data = await getCurrencyRates("USD");
         if (!active) return;
         setRates(data.rates || null);
         setUpdatedAt(data.updated_at || "");
         setRatesError("");
+        setLoadingRates(false);
       } catch {
         if (!active) return;
-        setRatesError("Live exchange rates temporarily unavailable.");
-      } finally {
-        if (active) setLoadingRates(false);
+        if (attempt < 2) {
+          const delayMs = attempt === 0 ? 6000 : 15000;
+          retryTimer = setTimeout(() => load(attempt + 1), delayMs);
+        } else {
+          setRatesError("Live exchange rates temporarily unavailable.");
+          setLoadingRates(false);
+        }
       }
     }
-    load();
+    load(0);
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, []);
 

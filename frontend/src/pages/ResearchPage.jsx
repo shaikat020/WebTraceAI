@@ -1,3 +1,4 @@
+import { Component } from "react";
 import { FolderKanban, Plus } from "lucide-react";
 import AnswerPanel from "../components/AnswerPanel";
 import CurrencyConverterBar from "../components/CurrencyConverterBar";
@@ -10,6 +11,35 @@ import ProgressTracker from "../components/ProgressTracker";
 import ResearchForm from "../components/ResearchForm";
 import SourceQualitySection from "../components/SourceQualitySection";
 import TimelineSection from "../components/TimelineSection";
+
+class ResultsErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || "Unexpected rendering error." };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: "" });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+          <p className="font-semibold">Unable to render this section cleanly.</p>
+          <p className="mt-1 text-xs opacity-90">{this.state.message}</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function ResearchPage({
   health,
@@ -120,31 +150,33 @@ export default function ResearchPage({
           availableCodes={currency.availableCodes}
         />
 
-        <ProgressTracker task={activeTask} />
-        <AnswerPanel
-          task={activeTask}
-          targetCurrency={currency.targetCurrency}
-          rates={currency.rates}
-        />
-        <FollowUpChat
-          task={activeTask}
-          onAskFollowUp={onAskFollowUp}
-          targetCurrency={currency.targetCurrency}
-          rates={currency.rates}
-        />
-        <EvidenceAnalysisSection
-          task={activeTask}
-          targetCurrency={currency.targetCurrency}
-          rates={currency.rates}
-        />
-        <KnowledgeGraphSection task={activeTask} />
-        <TimelineSection task={activeTask} />
-        <SourceQualitySection task={activeTask} />
-        <EvidenceSection
-          task={activeTask}
-          targetCurrency={currency.targetCurrency}
-          rates={currency.rates}
-        />
+        <ResultsErrorBoundary resetKey={activeTask?.task_id}>
+          <ProgressTracker task={activeTask} />
+          <AnswerPanel
+            task={activeTask}
+            targetCurrency={currency.targetCurrency}
+            rates={currency.rates}
+          />
+          <FollowUpChat
+            task={activeTask}
+            onAskFollowUp={onAskFollowUp}
+            targetCurrency={currency.targetCurrency}
+            rates={currency.rates}
+          />
+          <EvidenceAnalysisSection
+            task={activeTask}
+            targetCurrency={currency.targetCurrency}
+            rates={currency.rates}
+          />
+          <KnowledgeGraphSection task={activeTask} />
+          <TimelineSection task={activeTask} />
+          <SourceQualitySection task={activeTask} />
+          <EvidenceSection
+            task={activeTask}
+            targetCurrency={currency.targetCurrency}
+            rates={currency.rates}
+          />
+        </ResultsErrorBoundary>
       </div>
 
       <Footer />

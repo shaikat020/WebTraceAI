@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+import gc
 import ipaddress
 import re
 import socket
@@ -10,6 +11,7 @@ from typing import Optional
 from urllib.parse import urljoin, urlparse, urlunparse
 
 from bs4 import BeautifulSoup
+import httpx
 from playwright.sync_api import Browser, Playwright, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 
@@ -234,101 +236,164 @@ class WebBrowser:
         self._playwright = sync_playwright().start()
         self._browser = self._playwright.chromium.launch(
             headless=True,
-            args=["--disable-dev-shm-usage", "--no-sandbox"],
+            args=[
+                "--disable-dev-shm-usage",
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-gpu",
+                "--disable-software-rasterizer",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--disable-default-apps",
+                "--disable-sync",
+                "--no-first-run",
+                "--mute-audio",
+                "--renderer-process-limit=1",
+                "--js-flags=--max-old-space-size=128",
+            ],
         )
 
     def _close_sync(self) -> None:
         if self._browser is not None:
-            self._browser.close()
+            try:
+                self._browser.close()
+            except Exception:
+                pass
             self._browser = None
         if self._playwright is not None:
-            self._playwright.stop()
-            self._playwright = None
-
-    def _fetch_page_sync(self, url: str) -> PageContent:
-        if self._browser is None:
-            self._start_sync()
-
-        context = self._browser.new_context(
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            ),
-            viewport={"width": 1280, "height": 800},
-        )
-        page = context.new_page()
-        page.set_default_timeout(self.timeout_ms)
-
-        try:
-            response = page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
-            # Wait briefly for JS-rendered content without failing if background polling keeps network busy.
             try:
-                page.wait_for_load_state("networkidle", timeout=min(5000, self.timeout_ms))
-            except PlaywrightTimeoutError:
+                self._playwright.stop()
+            except Exception:
                 pass
+            self._playwright = None
+        gc.collect()
 
-            final_url = page.url or url
-            final_valid, final_reason = validate_public_url(final_url, resolve_dns=False)
-            if not final_valid:
-                return PageContent(
-                    url=url,
-                    final_url=final_url,
-                    title="",
-                    text="",
-                    success=False,
-                    error=f"Redirected to disallowed URL: {final_reason}",
-                )
+    def _build_page_content(
+        self, url: str, final_url: str, html: str, status_code: Optional[int]
+    ) -> PageContent:
+        final_valid, final_reason = validate_public_url(final_url, resolve_dns=False)
+        if not final_valid:
+            return PageContent(
+                url=url,
+                final_url=final_url,
+                title="",
+                text="",
+                success=False,
+                error=f"Redirected to disallowed URL: {final_reason}",
+            )
 
-            status_code = response.status if response else None
-            html = page.content()
-            author, published_date = extract_page_metadata(html)
-            title, text, links = extract_readable_content(html, final_url)
+        author, published_date = extract_page_metadata(html)
+        title, text, links = extract_readable_content(html, final_url)
 
-            blocked_reason = _detect_access_block(title, text, status_code)
-            if blocked_reason:
-                return PageContent(
-                    url=url,
-                    final_url=final_url,
-                    title=title or final_url,
-                    text=text,
-                    links=[],
-                    success=False,
-                    error=blocked_reason,
-                    blocked_reason=blocked_reason,
-                )
-
-            if status_code is not None and status_code >= 400:
-                return PageContent(
-                    url=url,
-                    final_url=final_url,
-                    title=title or final_url,
-                    text=text,
-                    links=[],
-                    success=False,
-                    error=f"Website returned HTTP {status_code}.",
-                )
-
-            if not text.strip():
-                return PageContent(
-                    url=url,
-                    final_url=final_url,
-                    title=title or final_url,
-                    text="",
-                    links=links,
-                    success=False,
-                    error="Page loaded but contained no readable text.",
-                )
-
+        blocked_reason = _detect_access_block(title, text, status_code)
+        if blocked_reason:
             return PageContent(
                 url=url,
                 final_url=final_url,
                 title=title or final_url,
                 text=text,
-                links=links,
-                success=True,
-                author=author,
-                published_date=published_date,
+                links=[],
+                success=False,
+                error=blocked_reason,
+                blocked_reason=blocked_reason,
             )
+
+        if status_code is not None and status_code >= 400:
+            return PageContent(
+                url=url,
+                final_url=final_url,
+                title=title or final_url,
+                text=text,
+                links=[],
+                success=False,
+                error=f"Website returned HTTP {status_code}.",
+            )
+
+        if not text.strip():
+            return PageContent(
+                url=url,
+                final_url=final_url,
+                title=title or final_url,
+                text="",
+                links=links,
+                success=False,
+                error="Page loaded but contained no readable text.",
+            )
+
+        return PageContent(
+            url=url,
+            final_url=final_url,
+            title=title or final_url,
+            text=text,
+            links=links,
+            success=True,
+            author=author,
+            published_date=published_date,
+        )
+
+    def _fetch_via_httpx(self, url: str) -> PageContent:
+        """Lightweight HTML fallback when headless Chromium cannot allocate enough memory."""
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        try:
+            with httpx.Client(timeout=self.timeout_ms / 1000.0, follow_redirects=True, headers=headers) as client:
+                resp = client.get(url)
+                return self._build_page_content(
+                    url=url,
+                    final_url=str(resp.url) or url,
+                    html=resp.text,
+                    status_code=resp.status_code,
+                )
+        except Exception as exc:
+            err_detail = str(exc).strip() or type(exc).__name__
+            return PageContent(
+                url=url,
+                final_url=url,
+                title="",
+                text="",
+                success=False,
+                error=f"HTTP fallback failed: {err_detail}",
+            )
+
+    def _fetch_page_sync(self, url: str) -> PageContent:
+        context = None
+        page = None
+        try:
+            if self._browser is None:
+                self._start_sync()
+
+            context = self._browser.new_context(
+                user_agent=(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                ),
+                viewport={"width": 1280, "height": 800},
+            )
+            # Skip images, fonts, and media to drastically reduce Chromium RAM on 512 MB hosts.
+            context.route(
+                "**/*",
+                lambda route: route.abort()
+                if route.request.resource_type in {"image", "media", "font"}
+                else route.continue_(),
+            )
+            page = context.new_page()
+            page.set_default_timeout(self.timeout_ms)
+
+            response = page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+            try:
+                page.wait_for_load_state("networkidle", timeout=min(4000, self.timeout_ms))
+            except PlaywrightTimeoutError:
+                pass
+
+            final_url = page.url or url
+            status_code = response.status if response else None
+            html = page.content()
+            return self._build_page_content(url=url, final_url=final_url, html=html, status_code=status_code)
 
         except PlaywrightTimeoutError:
             return PageContent(
@@ -340,6 +405,11 @@ class WebBrowser:
                 error=f"Timed out after {self.timeout_ms} ms while loading page.",
             )
         except Exception as exc:
+            # If Chromium crashed or closed under low memory, reset browser and retry once via httpx.
+            self._close_sync()
+            httpx_result = self._fetch_via_httpx(url)
+            if httpx_result.success:
+                return httpx_result
             err_detail = str(exc).strip() or type(exc).__name__
             return PageContent(
                 url=url,
@@ -347,11 +417,20 @@ class WebBrowser:
                 title="",
                 text="",
                 success=False,
-                error=f"Browser navigation failed: {err_detail}",
+                error=f"Browser navigation failed ({err_detail}); {httpx_result.error}",
             )
         finally:
-            page.close()
-            context.close()
+            if page is not None:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+            if context is not None:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+            gc.collect()
 
     async def start(self) -> None:
         if self._executor is None:

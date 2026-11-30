@@ -65,7 +65,7 @@ export default function SourceQualitySection({ task }) {
 
               <div className="mb-2.5 flex flex-wrap gap-1.5 text-[11px]">
                 <span className="rounded bg-white px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
-                  {src.is_primary_source ? "Primary Source" : src.source_type.replace(/_/g, " ")}
+                  {src.is_primary_source ? "Primary Source" : (src.source_type || "general").replace(/_/g, " ")}
                 </span>
                 <span className="rounded bg-white px-2 py-0.5 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
                   Author: {src.author}
