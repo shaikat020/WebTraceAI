@@ -15,8 +15,12 @@ from app.services.storage import ResearchStorage
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    settings.resolved_database_path.parent.mkdir(parents=True, exist_ok=True)
-    storage = ResearchStorage(settings.resolved_database_path)
+    if not settings.database_url.strip():
+        settings.resolved_database_path.parent.mkdir(parents=True, exist_ok=True)
+    storage = ResearchStorage(
+        settings.resolved_database_path,
+        database_url=settings.database_url,
+    )
     storage.init_db()
     app.state.storage = storage
     app.state.auth_service = AuthService(storage=storage, settings=settings)

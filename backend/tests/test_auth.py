@@ -1,11 +1,13 @@
+from datetime import datetime, timezone
 import sqlite3
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
 from app.services.auth import AuthService
 from app.services.orchestrator import ResearchOrchestrator
-from app.services.storage import ResearchStorage
+from app.services.storage import ResearchStorage, normalize_postgres_url
 
 
 def _build_test_app(tmp_path):
@@ -165,3 +167,78 @@ def test_legacy_unowned_history_is_cleared_on_init(tmp_path):
     conn.close()
     assert "user_id" in cols
     assert count == 0
+
+
+def test_normalize_postgres_url_for_render():
+    external = "postgres://user:pass@dpg-123-a.oregon-postgres.render.com/webtrace"
+    assert (
+        normalize_postgres_url(external)
+        == "postgresql://user:pass@dpg-123-a.oregon-postgres.render.com/webtrace?sslmode=require"
+    )
+    internal = "postgres://user:pass@dpg-123-a/webtrace"
+    assert normalize_postgres_url(internal) == "postgresql://user:pass@dpg-123-a/webtrace"
+    explicit = "postgresql://user:pass@dpg-123-a.oregon-postgres.render.com/webtrace?sslmode=verify-full"
+    assert normalize_postgres_url(explicit) == explicit
+
+
+def test_storage_postgres_mode_rewrites_placeholders():
+    recorded = []
+
+    class FakeCursor:
+        def __init__(self, rows=None):
+            self._rows = rows or []
+            self.rowcount = 1
+
+        def fetchall(self):
+            return self._rows
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+    class FakePgConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            return False
+
+        def close(self):
+            pass
+
+        def execute(self, sql, params=()):
+            recorded.append((sql, params))
+            if "information_schema.columns" in sql:
+                return FakeCursor([])
+            if "FROM users WHERE email" in sql:
+                return FakeCursor(
+                    [
+                        {
+                            "user_id": "u1",
+                            "name": "Ada",
+                            "email": "ada@example.com",
+                            "username": "ada",
+                            "password_hash": "hash",
+                            "created_at": "2026-11-30T00:00:00+00:00",
+                        }
+                    ]
+                )
+            return FakeCursor([])
+
+    storage = ResearchStorage(database_url="postgres://u:p@dpg-1-a.oregon-postgres.render.com/db")
+    storage._connect = lambda: FakePgConn()
+
+    storage.init_db()
+    storage.create_user(
+        user_id="u1",
+        name="Ada",
+        email="ada@example.com",
+        username="ada",
+        password_hash="hash",
+        created_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
+    )
+    user = storage.get_user_by_email("ADA@example.com")
+
+    assert user is not None
+    assert user["username"] == "ada"
+    assert any("information_schema.columns" in sql and "%s" in sql for sql, _ in recorded)
+    assert any("INSERT INTO users" in sql and "%s" in sql and "?" not in sql for sql, _ in recorded)

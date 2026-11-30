@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     database_path: str = "data/webtrace.db"
+    database_url: str = ""
     auth_secret_key: str = ""
     auth_token_expire_hours: int = 72
 

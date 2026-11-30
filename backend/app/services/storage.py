@@ -1,36 +1,90 @@
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import contextmanager
 from datetime import datetime
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import Any, Iterator, Optional
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from app.schemas.research import CollectionResponse, ResearchTaskResponse
 
 
+def normalize_postgres_url(url: str) -> str:
+    """Normalize PostgreSQL URLs (e.g. Render postgres://) and ensure SSL for external hosts."""
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        cleaned = "postgresql://" + cleaned[len("postgres://") :]
+
+    parsed = urlparse(cleaned)
+    hostname = (parsed.hostname or "").lower()
+    query_items = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    if "render.com" in hostname and "sslmode" not in query_items:
+        query_items["sslmode"] = "require"
+        parsed = parsed._replace(query=urlencode(query_items))
+    return urlunparse(parsed)
+
+
 class ResearchStorage:
-    """Lightweight SQLite store for persisting users and per-user research history."""
+    """Dual SQLite / PostgreSQL store for persisting users, collections, and research history."""
 
-    def __init__(self, db_path: Path):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[Path] = None, database_url: str = ""):
+        self.db_path = db_path or Path("data/webtrace.db")
+        self.database_url = database_url.strip()
+        self._use_postgres = bool(self.database_url)
+        self._pg_url = normalize_postgres_url(self.database_url) if self._use_postgres else ""
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> Any:
+        if self._use_postgres:
+            try:
+                import psycopg
+                from psycopg.rows import dict_row
+            except ImportError as exc:
+                raise RuntimeError(
+                    "psycopg is required when DATABASE_URL is configured. Install psycopg[binary]."
+                ) from exc
+            return psycopg.connect(self._pg_url, row_factory=dict_row)
+
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         conn.row_factory = sqlite3.Row
         return conn
 
-    def init_db(self) -> None:
-        with closing(self._connect()) as conn, conn:
-            user_cols = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(users)").fetchall()
-            }
-            if user_cols and "username" not in user_cols:
-                conn.execute("DROP TABLE users")
+    @contextmanager
+    def _connection(self) -> Iterator[Any]:
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
-            conn.execute(
+    def _sql(self, query: str) -> str:
+        return query.replace("?", "%s") if self._use_postgres else query
+
+    def _exec(self, conn: Any, query: str, params: tuple = ()) -> Any:
+        return conn.execute(self._sql(query), params)
+
+    def _get_table_columns(self, conn: Any, table_name: str) -> set[str]:
+        if self._use_postgres:
+            rows = self._exec(
+                conn,
+                "SELECT column_name AS name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = ?",
+                (table_name,),
+            ).fetchall()
+        else:
+            rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+        return {row["name"] for row in rows}
+
+    def init_db(self) -> None:
+        with self._connection() as conn:
+            user_cols = self._get_table_columns(conn, "users")
+            if user_cols and "username" not in user_cols:
+                self._exec(conn, "DROP TABLE users")
+
+            self._exec(
+                conn,
                 """
                 CREATE TABLE IF NOT EXISTS users (
                     user_id TEXT PRIMARY KEY,
@@ -40,10 +94,11 @@ class ResearchStorage:
                     password_hash TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 )
-                """
+                """,
             )
 
-            conn.execute(
+            self._exec(
+                conn,
                 """
                 CREATE TABLE IF NOT EXISTS collections (
                     collection_id TEXT PRIMARY KEY,
@@ -52,23 +107,22 @@ class ResearchStorage:
                     description TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 )
-                """
+                """,
             )
-            conn.execute(
+            self._exec(
+                conn,
                 "CREATE INDEX IF NOT EXISTS idx_collections_user_created "
-                "ON collections (user_id, created_at DESC)"
+                "ON collections (user_id, created_at DESC)",
             )
 
             # Reset legacy unowned research_tasks table if user_id column is absent
-            cols = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(research_tasks)").fetchall()
-            }
+            cols = self._get_table_columns(conn, "research_tasks")
             if cols and "user_id" not in cols:
-                conn.execute("DROP TABLE research_tasks")
+                self._exec(conn, "DROP TABLE research_tasks")
                 cols = set()
 
-            conn.execute(
+            self._exec(
+                conn,
                 """
                 CREATE TABLE IF NOT EXISTS research_tasks (
                     task_id TEXT PRIMARY KEY,
@@ -80,15 +134,17 @@ class ResearchStorage:
                     updated_at TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 )
-                """
+                """,
             )
             if cols and "collection_id" not in cols:
-                conn.execute(
-                    "ALTER TABLE research_tasks ADD COLUMN collection_id TEXT NOT NULL DEFAULT ''"
+                self._exec(
+                    conn,
+                    "ALTER TABLE research_tasks ADD COLUMN collection_id TEXT NOT NULL DEFAULT ''",
                 )
-            conn.execute(
+            self._exec(
+                conn,
                 "CREATE INDEX IF NOT EXISTS idx_research_tasks_user_created "
-                "ON research_tasks (user_id, created_at DESC)"
+                "ON research_tasks (user_id, created_at DESC)",
             )
 
     def create_user(
@@ -100,8 +156,9 @@ class ResearchStorage:
         password_hash: str,
         created_at: datetime,
     ) -> dict:
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
+        with self._connection() as conn:
+            self._exec(
+                conn,
                 """
                 INSERT INTO users (user_id, name, email, username, password_hash, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -118,24 +175,27 @@ class ResearchStorage:
         }
 
     def get_user_by_email(self, email: str) -> Optional[dict]:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
+        with self._connection() as conn:
+            row = self._exec(
+                conn,
                 "SELECT user_id, name, email, username, password_hash, created_at FROM users WHERE email = ?",
                 (email.strip().lower(),),
             ).fetchone()
         return dict(row) if row is not None else None
 
     def get_user_by_username(self, username: str) -> Optional[dict]:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
+        with self._connection() as conn:
+            row = self._exec(
+                conn,
                 "SELECT user_id, name, email, username, password_hash, created_at FROM users WHERE username = ?",
                 (username.strip().lower(),),
             ).fetchone()
         return dict(row) if row is not None else None
 
     def get_user_by_id(self, user_id: str) -> Optional[dict]:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
+        with self._connection() as conn:
+            row = self._exec(
+                conn,
                 "SELECT user_id, name, email, username, password_hash, created_at FROM users WHERE user_id = ?",
                 (user_id,),
             ).fetchone()
@@ -143,8 +203,9 @@ class ResearchStorage:
 
     def save_task(self, task: ResearchTaskResponse) -> None:
         payload = task.model_dump_json()
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
+        with self._connection() as conn:
+            self._exec(
+                conn,
                 """
                 INSERT INTO research_tasks (task_id, user_id, collection_id, question, status, created_at, updated_at, payload_json)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -175,8 +236,9 @@ class ResearchStorage:
         description: str,
         created_at: datetime,
     ) -> CollectionResponse:
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
+        with self._connection() as conn:
+            self._exec(
+                conn,
                 """
                 INSERT INTO collections (collection_id, user_id, name, description, created_at)
                 VALUES (?, ?, ?, ?, ?)
@@ -192,8 +254,9 @@ class ResearchStorage:
         )
 
     def list_collections(self, user_id: str) -> list[CollectionResponse]:
-        with closing(self._connect()) as conn:
-            rows = conn.execute(
+        with self._connection() as conn:
+            rows = self._exec(
+                conn,
                 "SELECT collection_id, user_id, name, description, created_at FROM collections WHERE user_id = ? ORDER BY created_at DESC",
                 (user_id,),
             ).fetchall()
@@ -209,8 +272,9 @@ class ResearchStorage:
         ]
 
     def get_collection(self, collection_id: str, user_id: str) -> Optional[CollectionResponse]:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
+        with self._connection() as conn:
+            row = self._exec(
+                conn,
                 "SELECT collection_id, user_id, name, description, created_at FROM collections WHERE collection_id = ? AND user_id = ?",
                 (collection_id, user_id),
             ).fetchone()
@@ -230,16 +294,18 @@ class ResearchStorage:
             if task.collection_id == collection_id:
                 task.collection_id = None
                 self.save_task(task)
-        with closing(self._connect()) as conn, conn:
-            cursor = conn.execute(
+        with self._connection() as conn:
+            cursor = self._exec(
+                conn,
                 "DELETE FROM collections WHERE collection_id = ? AND user_id = ?",
                 (collection_id, user_id),
             )
             return cursor.rowcount > 0
 
     def get_task(self, task_id: str, user_id: str) -> Optional[ResearchTaskResponse]:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
+        with self._connection() as conn:
+            row = self._exec(
+                conn,
                 "SELECT payload_json FROM research_tasks WHERE task_id = ? AND user_id = ?",
                 (task_id, user_id),
             ).fetchone()
@@ -248,16 +314,18 @@ class ResearchStorage:
         return ResearchTaskResponse.model_validate_json(row["payload_json"])
 
     def list_tasks(self, user_id: str, limit: int = 25) -> list[ResearchTaskResponse]:
-        with closing(self._connect()) as conn:
-            rows = conn.execute(
+        with self._connection() as conn:
+            rows = self._exec(
+                conn,
                 "SELECT payload_json FROM research_tasks WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
                 (user_id, limit),
             ).fetchall()
         return [ResearchTaskResponse.model_validate_json(row["payload_json"]) for row in rows]
 
     def delete_task(self, task_id: str, user_id: str) -> bool:
-        with closing(self._connect()) as conn, conn:
-            cursor = conn.execute(
+        with self._connection() as conn:
+            cursor = self._exec(
+                conn,
                 "DELETE FROM research_tasks WHERE task_id = ? AND user_id = ?",
                 (task_id, user_id),
             )
