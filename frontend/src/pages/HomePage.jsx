@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { HomeNavbar } from "../components/Navbars";
+import Footer from "../components/Footer";
 
 const FEATURES = [
   {
@@ -52,7 +53,7 @@ export default function HomePage({
   onLogout,
 }) {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <HomeNavbar
         theme={theme}
         onToggleTheme={onToggleTheme}
@@ -62,7 +63,7 @@ export default function HomePage({
         onLogout={onLogout}
       />
 
-      <main>
+      <main className="flex-1">
         <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
           <div className="mx-auto max-w-3xl text-center">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
@@ -180,6 +181,7 @@ export default function HomePage({
           </div>
         </section>
       </main>
+      <Footer />
     </div>
   );
 }

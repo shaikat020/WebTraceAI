@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import AnswerPanel from "../components/AnswerPanel";
 import CurrencyConverterBar from "../components/CurrencyConverterBar";
 import EvidenceSection from "../components/EvidenceSection";
+import Footer from "../components/Footer";
 import ProgressTracker from "../components/ProgressTracker";
 import ResearchForm from "../components/ResearchForm";
 
@@ -91,6 +92,8 @@ export default function ResearchPage({
           targetCurrency={currency.targetCurrency}
           rates={currency.rates}
         />
+
+        <Footer compact />
       </div>
     </main>
   );

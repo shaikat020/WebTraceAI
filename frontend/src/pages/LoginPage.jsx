@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { AuthNavbar } from "../components/Navbars";
+import Footer from "../components/Footer";
 
 export default function LoginPage({
   theme,
@@ -31,10 +32,10 @@ export default function LoginPage({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <AuthNavbar theme={theme} onToggleTheme={onToggleTheme} onNavigate={onNavigate} />
 
-      <main className="mx-auto flex max-w-md flex-col px-4 py-14 sm:px-6">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-14 sm:px-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">Sign In to WebTrace AI</h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -127,6 +128,7 @@ export default function LoginPage({
           </p>
         </div>
       </main>
+      <Footer />
     </div>
   );
 }
