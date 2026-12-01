@@ -7,6 +7,10 @@ on:
         description: "GHCR image name:tag (under ghcr.io/<owner>/...)"
         required: true
         default: "webtrace-mc4:v1"
+      patch_app_only:
+        description: "Fast ~30s patch of /app/*.py onto existing GHCR image (skip 25GB rebuild)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -20,6 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Free runner disk space
+        if: ${{ inputs.patch_app_only != true && inputs.patch_app_only != 'true' }}
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
@@ -32,7 +37,19 @@ jobs:
       - name: Log in to GitHub Container Registry
         run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      - name: Build lightweight /app code patch layer
+        if: ${{ inputs.patch_app_only == true || inputs.patch_app_only == 'true' }}
+        run: |
+          mkdir -p /tmp/mc4_layer/app/output
+          cp mc4/app/*.py mc4/app/requirements.txt /tmp/mc4_layer/app/
+          chmod -R a+rX /tmp/mc4_layer/app
+          chmod 777 /tmp/mc4_layer/app/output
+          tar --owner=0 --group=0 -C /tmp/mc4_layer -cf /tmp/mc4_layer.tar app
+          ls -lh /tmp/mc4_layer.tar
+          rm -rf /tmp/mc4_layer
+
       - name: Build Python 3.14 dependency & Qwen model layer
+        if: ${{ inputs.patch_app_only != true && inputs.patch_app_only != 'true' }}
         run: |
           mkdir -p /tmp/mc4_layer/app/output /tmp/mc4_layer/app/corpus /tmp/mc4_layer/models/qwen /tmp/mc4_layer/opt/pydeps
           cp mc4/app/*.py mc4/app/requirements.txt /tmp/mc4_layer/app/
@@ -51,12 +68,17 @@ jobs:
           ls -lh /tmp/mc4_layer.tar
           sudo rm -rf /tmp/mc4_layer
 
-      - name: Append layer onto mandated ROCm base image and push to GHCR
+      - name: Append layer onto ROCm/GHCR image and push to GHCR
         run: |
           OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           TARGET="ghcr.io/${OWNER_LOWER}/${{ inputs.image_tag }}"
+          if [ "${{ inputs.patch_app_only }}" = "true" ]; then
+            BASE_IMAGE="${TARGET}"
+          else
+            BASE_IMAGE="docker.io/rocm/pytorch:rocm10.0_ubuntu26.04_py3.14_pytorch_release_2.13.0"
+          fi
           crane append \
-            -b docker.io/rocm/pytorch:rocm10.0_ubuntu26.04_py3.14_pytorch_release_2.13.0 \
+            -b "${BASE_IMAGE}" \
             -f /tmp/mc4_layer.tar \
             -t "${TARGET}"
           rm -f /tmp/mc4_layer.tar

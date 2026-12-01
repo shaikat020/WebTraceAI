@@ -7,6 +7,7 @@ import socket
 import sys
 import time
 from pathlib import Path
+from typing import Callable
 
 if os.path.isdir("/opt/pydeps") and "/opt/pydeps" not in sys.path:
     sys.path.insert(0, "/opt/pydeps")
@@ -57,6 +58,48 @@ def write_output(find_id: str, answer: str, source_urls: list[str], output_dir: 
     return out_path
 
 
+def _daemon_process_running() -> bool:
+    """Return True if daemon.py is running as an active OS process."""
+    proc_dir = Path("/proc")
+    if not proc_dir.is_dir():
+        return False
+    for entry in proc_dir.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            cmdline = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if b"daemon.py" in cmdline:
+            return True
+    return False
+
+
+def _run_standalone(payload: dict) -> dict:
+    """Fallback when app.py is invoked directly without a background daemon."""
+    import daemon as mc4_daemon
+
+    engine = mc4_daemon.LocalQwenEngine()
+    return mc4_daemon.process_query(
+        description=str(payload.get("description", "")),
+        url=str(payload.get("url", "")),
+        llm_fn=engine.generate,
+    )
+
+
+def resolve_task(
+    payload: dict,
+    socket_path: str = SOCKET_PATH,
+    daemon_check: Callable[[], bool] = _daemon_process_running,
+    query_daemon: Callable[[dict], dict] = _wait_and_query_daemon,
+    run_standalone: Callable[[dict], dict] = _run_standalone,
+) -> dict:
+    """Use the warm daemon when available, or run Qwen in-process if CMD was overridden."""
+    if os.path.exists(socket_path) or daemon_check():
+        return query_daemon(payload)
+    return run_standalone(payload)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="WebTrace AI Match 4 CLI client")
     parser.add_argument("--find-id", required=True, help="Task identifier, e.g. find_03")
@@ -67,7 +110,7 @@ def main() -> int:
     answer = ""
     source_urls: list[str] = []
     try:
-        resp = _wait_and_query_daemon(
+        resp = resolve_task(
             {
                 "find_id": args.find_id,
                 "description": args.description,

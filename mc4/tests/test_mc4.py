@@ -81,3 +81,33 @@ def test_process_query_normalizes_refusal_and_filters_unvisited_urls():
         fetch_fn=lambda url: pages.get(url),
     )
     assert result == {"answer": "", "source_urls": []}
+
+
+def test_resolve_task_uses_daemon_when_running(tmp_path):
+    called = []
+    payload = {"find_id": "find_01", "description": "desc", "url": "http://example.com"}
+
+    res = mc4_app.resolve_task(
+        payload,
+        socket_path=str(tmp_path / "missing.sock"),
+        daemon_check=lambda: True,
+        query_daemon=lambda p: (called.append("daemon"), {"answer": "42", "source_urls": [p["url"]]})[1],
+        run_standalone=lambda p: (called.append("standalone"), {"answer": "", "source_urls": []})[1],
+    )
+    assert called == ["daemon"]
+    assert res == {"answer": "42", "source_urls": ["http://example.com"]}
+
+
+def test_resolve_task_falls_back_to_standalone_without_daemon(tmp_path):
+    called = []
+    payload = {"find_id": "find_02", "description": "desc", "url": "http://example.com"}
+
+    res = mc4_app.resolve_task(
+        payload,
+        socket_path=str(tmp_path / "missing.sock"),
+        daemon_check=lambda: False,
+        query_daemon=lambda p: (called.append("daemon"), {"answer": "", "source_urls": []})[1],
+        run_standalone=lambda p: (called.append("standalone"), {"answer": "$99", "source_urls": [p["url"]]})[1],
+    )
+    assert called == ["standalone"]
+    assert res == {"answer": "$99", "source_urls": ["http://example.com"]}
