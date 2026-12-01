@@ -42,13 +42,14 @@ jobs:
             pip install --no-cache-dir --target=/layer/opt/pydeps transformers tokenizers safetensors huggingface_hub beautifulsoup4 httpx &&
             rm -rf /layer/opt/pydeps/torch* /layer/opt/pydeps/nvidia* /layer/opt/pydeps/triton* &&
             PYTHONPATH=/layer/opt/pydeps python3 -c "from huggingface_hub import snapshot_download; snapshot_download(\"Qwen/Qwen2.5-3B-Instruct\", local_dir=\"/layer/models/qwen\", ignore_patterns=[\"*.msgpack\", \"*.h5\", \"*.ot\", \"*.bin\"])" &&
+            rm -rf /layer/models/qwen/.cache &&
             chmod -R a+rX /layer/app /layer/models /layer/opt &&
             chmod 777 /layer/app/output
           '
 
           tar -C /tmp/mc4_layer -cf /tmp/mc4_layer.tar app models opt
           ls -lh /tmp/mc4_layer.tar
-          rm -rf /tmp/mc4_layer
+          sudo rm -rf /tmp/mc4_layer
 
       - name: Append layer onto mandated ROCm base image and push to GHCR
         run: |
@@ -58,6 +59,7 @@ jobs:
             -b docker.io/rocm/pytorch:rocm10.0_ubuntu26.04_py3.14_pytorch_release_2.13.0 \
             -f /tmp/mc4_layer.tar \
             -t "${TARGET}"
+          rm -f /tmp/mc4_layer.tar
           crane mutate \
             --workdir /app \
             --cmd python3 \
