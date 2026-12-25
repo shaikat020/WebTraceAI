@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <strong>AMD AI League Hackathon Certificate:</strong> <em>[Add certificate link]</em>
+</p>
+
+<p align="center">
   <a href="https://web-trace-ai.vercel.app/"><img src="https://img.shields.io/badge/Live%20Demo-web--trace--ai.vercel.app-4F46E5?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
   <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/React%20%2B%20Vite-Tailwind%20CSS-38BDF8?style=for-the-badge&logo=react&logoColor=white" alt="React + Vite" />
