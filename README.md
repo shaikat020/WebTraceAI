@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>AMD AI League Hackathon Certificate:</strong> <em>[Add certificate link]</em>
+  <strong>AMD AI League Hackathon Certificate:</strong> <em>https://lablab.build/u/@md_tahsin_azad_shaikat399/ai-hackathons/amd-lablab-ai-academy-challenge/certificate</em>
 </p>
 
 <p align="center">
